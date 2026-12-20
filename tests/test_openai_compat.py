@@ -1,0 +1,84 @@
+import httpx
+import pytest
+
+from harness.gateway.base import Message
+from harness.gateway.openai_compat import OpenAICompatClient
+
+OK_BODY = {
+    "choices": [
+        {
+            "message": {
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "abc",
+                        "type": "function",
+                        "function": {"name": "add", "arguments": '{"a": 1, "b": 2}'},
+                    }
+                ],
+            }
+        }
+    ],
+    "usage": {"prompt_tokens": 11, "completion_tokens": 7},
+}
+
+
+def make_client(handler, **kwargs):
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    return OpenAICompatClient(
+        "m", "https://example.test/v1", "TEST_KEY", http=http, sleep=lambda s: None, **kwargs
+    )
+
+
+def test_parses_string_arguments(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer secret"
+        return httpx.Response(200, json=OK_BODY)
+
+    resp = make_client(handler).chat([Message(role="user", content="hi")])
+    call = resp.message.tool_calls[0]
+    assert (call.id, call.name, call.arguments) == ("abc", "add", {"a": 1, "b": 2})
+    assert resp.usage.prompt_tokens == 11
+    assert resp.usage.completion_tokens == 7
+
+
+def test_retries_on_rate_limit(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    statuses = [429, 429, 200]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status = statuses.pop(0)
+        return httpx.Response(status, json=OK_BODY if status == 200 else {})
+
+    resp = make_client(handler).chat([Message(role="user", content="hi")])
+    assert resp.message.tool_calls[0].name == "add"
+    assert statuses == []
+
+
+def test_missing_key_raises(monkeypatch):
+    monkeypatch.delenv("TEST_KEY", raising=False)
+    client = make_client(lambda request: httpx.Response(200, json=OK_BODY))
+    with pytest.raises(RuntimeError, match="TEST_KEY"):
+        client.chat([Message(role="user", content="hi")])
+
+
+def test_invalid_json_arguments_are_flagged(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    body = {
+        "choices": [
+            {
+                "message": {
+                    "content": "",
+                    "tool_calls": [
+                        {"id": "x", "function": {"name": "add", "arguments": "{not json"}}
+                    ],
+                }
+            }
+        ]
+    }
+    resp = make_client(lambda request: httpx.Response(200, json=body)).chat(
+        [Message(role="user", content="hi")]
+    )
+    assert "__invalid_json__" in resp.message.tool_calls[0].arguments

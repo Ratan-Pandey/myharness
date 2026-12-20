@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "myharness"
 version = "0.0.1"
 requires-python = ">=3.11"
-dependencies = ["typer", "rich"]
+dependencies = ["typer", "rich", "httpx"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
