@@ -60,3 +60,53 @@ def ask(
         f"-- {model}: {resp.latency_s:.1f}s, "
         f"{resp.usage.prompt_tokens} in, {resp.usage.completion_tokens} out"
     )
+
+
+@app.command()
+def agent(
+    task: str,
+    workspace: str = "C:/dev/sandbox",
+    model: str = "llama3.1:8b",
+    base_url: str = "",
+    key_env: str = "",
+    max_steps: int = 12,
+    auto_approve: bool = False,
+) -> None:
+    """Run the agent on a task inside a throwaway workspace folder."""
+    from pathlib import Path
+
+    from harness.events.log import EventLog, new_log_path
+    from harness.gateway.factory import make_client
+    from harness.loop.agent import run_agent
+    from harness.tools.basic import make_basic_tools
+    from harness.tools.registry import ToolRegistry
+
+    root = Path(workspace)
+    root.mkdir(parents=True, exist_ok=True)
+    client, _ = make_client(model, base_url, key_env)
+    registry = ToolRegistry(make_basic_tools(root))
+
+    def show(event: dict) -> None:
+        kind = event["type"]
+        if kind == "model_response":
+            if event["content"]:
+                typer.echo(f"[step {event['step']}] agent: {event['content'][:300]}")
+            for call in event["tool_calls"]:
+                typer.echo(f"[step {event['step']}] -> {call['name']} {str(call['arguments'])[:200]}")
+        elif kind == "tool_result":
+            typer.echo(f"[step {event['step']}] <- {event['result'][:200]!r}")
+        elif kind == "stop":
+            typer.echo(f"stopped: {event['reason']} after {event['steps']} steps")
+
+    def approve(tool: str, args: dict) -> bool:
+        if auto_approve:
+            return True
+        return typer.confirm(f"Run this command? {args.get('command')}")
+
+    log_path = new_log_path()
+    log = EventLog(log_path, echo=show)
+    typer.echo(f"workspace: {root.resolve()}  log: {log_path}")
+    result = run_agent(client, task, registry, log, max_steps=max_steps, approve=approve)
+    typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")
+    if result.final_text:
+        typer.echo(f"\nFINAL: {result.final_text}")

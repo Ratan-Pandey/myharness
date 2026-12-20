@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import platform
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from harness.events.log import EventLog
+from harness.gateway.base import Message, ModelClient
+from harness.tools.registry import ToolRegistry
+
+SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder (the workspace).
+Rules:
+- Use the tools to do the work. Paths are relative to the workspace.
+- Look at existing files before changing them.
+- After writing code, run it with run_command to check that it works. If it fails, read the error and fix it.
+- Keep changes small and only do what the task asks.
+- When the task is finished, reply with a short summary and do not call any tool.
+- If you cannot finish, say exactly what is blocking you.
+- Shell commands run on {os_name}; use commands that work there (for example dir on Windows, ls on Linux)."""
+
+
+@dataclass
+class AgentResult:
+    final_text: str
+    stopped: str  # "done", "step_limit" or "token_limit"
+    steps: int
+    prompt_tokens: int
+    completion_tokens: int
+
+
+def run_agent(
+    client: ModelClient,
+    task: str,
+    registry: ToolRegistry,
+    log: EventLog,
+    max_steps: int = 12,
+    max_total_tokens: int = 60_000,
+    approve: Callable[[str, dict[str, Any]], bool] | None = None,
+) -> AgentResult:
+    messages = [
+        Message(role="system", content=SYSTEM_PROMPT.format(os_name=platform.system())),
+        Message(role="user", content=task),
+    ]
+    log.emit("task", task=task, model=client.name)
+    prompt_total = 0
+    completion_total = 0
+
+    for step in range(1, max_steps + 1):
+        resp = client.chat(messages, tools=registry.schemas())
+        prompt_total += resp.usage.prompt_tokens
+        completion_total += resp.usage.completion_tokens
+        msg = resp.message
+        log.emit(
+            "model_response",
+            step=step,
+            content=msg.content,
+            tool_calls=[{"name": c.name, "arguments": c.arguments} for c in msg.tool_calls],
+            prompt_tokens=resp.usage.prompt_tokens,
+            completion_tokens=resp.usage.completion_tokens,
+            latency_s=round(resp.latency_s, 2),
+        )
+        messages.append(msg)
+
+        if not msg.tool_calls:
+            log.emit("stop", reason="done", steps=step)
+            return AgentResult(msg.content, "done", step, prompt_total, completion_total)
+
+        for call in msg.tool_calls:
+            tool = registry.get(call.name)
+            approved = True
+            if tool is not None and tool.risk == "exec" and approve is not None:
+                approved = approve(call.name, call.arguments)
+            if approved:
+                result = registry.run(call.name, call.arguments)
+            else:
+                result = "The user denied this action. Do not retry it; choose another approach."
+            log.emit(
+                "tool_result",
+                step=step,
+                tool=call.name,
+                arguments=call.arguments,
+                approved=approved,
+                result=result[:2000],
+            )
+            messages.append(Message(role="tool", content=result, tool_call_id=call.id))
+
+        if prompt_total + completion_total >= max_total_tokens:
+            log.emit("stop", reason="token_limit", steps=step)
+            return AgentResult("", "token_limit", step, prompt_total, completion_total)
+
+    log.emit("stop", reason="step_limit", steps=max_steps)
+    return AgentResult("", "step_limit", max_steps, prompt_total, completion_total)
