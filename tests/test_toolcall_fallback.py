@@ -28,3 +28,30 @@ def test_ignores_unknown_tools_plain_text_and_broken_json():
     assert extract_text_tool_calls('{"name": "format_disk", "parameters": {}}', NAMES) == []
     assert extract_text_tool_calls("All done, nothing to run.", NAMES) == []
     assert extract_text_tool_calls('{"name": "run_command", "parameters": {', NAMES) == []
+
+
+
+
+QWEN_STYLE = """I'll create the calculator script first.
+
+<tool_call>
+<function=create_file>
+<parameter=file_path>
+calc.py
+</parameter>
+<parameter=content>
+import sys
+
+print(sys.argv)
+
+</parameter>
+</function>
+</tool_call>"""
+
+
+def test_parses_qwen_xml_style_call_and_keeps_unknown_tool_names():
+    calls = extract_text_tool_calls(QWEN_STYLE, NAMES)
+    assert len(calls) == 1
+    assert calls[0].name == "create_file"  # the registry will reject it with a helpful message
+    assert calls[0].arguments["file_path"] == "calc.py"
+    assert calls[0].arguments["content"] == "import sys\n\nprint(sys.argv)\n"    

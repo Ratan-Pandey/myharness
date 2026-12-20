@@ -133,3 +133,27 @@ def test_malformed_call_is_not_sent_for_approval(tmp_path):
     first = next(e for e in read_events(tmp_path) if e["type"] == "tool_result")
     assert first["approved"] is None
     assert "Expected arguments" in first["result"]
+
+
+
+
+def test_model_that_invents_a_tool_name_gets_corrected(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    wrong = (
+        "<tool_call><function=create_file><parameter=file_path>\ncalc.py\n</parameter>"
+        "<parameter=content>\nprint(1)\n</parameter></function></tool_call>"
+    )
+    script = [
+        reply(content=wrong),
+        reply(calls=[call("write_file", path="calc.py", content="print(1)\n")]),
+        reply(content="Done."),
+    ]
+    client = FakeClient(script)
+    reg = ToolRegistry(make_basic_tools(work))
+    log = EventLog(tmp_path / "logs" / "s.jsonl")
+    result = run_agent(client, "t", reg, log)
+    assert result.stopped == "done" and result.steps == 3
+    assert (work / "calc.py").read_text() == "print(1)\n"
+    first = next(e for e in read_events(tmp_path) if e["type"] == "tool_result")
+    assert "unknown tool 'create_file'" in first["result"]
