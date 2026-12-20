@@ -17,34 +17,29 @@ def version() -> None:
 
 
 @app.command()
-def probe(model: str = "llama3.2:3b") -> None:
-    """Check whether a local model makes a proper tool call."""
-    from harness.gateway.base import Message
-    from harness.gateway.ollama import OllamaClient
+def probe(
+    model: str = "llama3.2:3b",
+    base_url: str = "",
+    key_env: str = "",
+    save: bool = True,
+) -> None:
+    """Test a model (tool calling and speed) and save its profile."""
+    from harness.gateway.factory import make_client
+    from harness.gateway.probe import run_probe
+    from harness.gateway.profiles import DEFAULT_PATH, save_profile
 
-    tool = {
-        "type": "function",
-        "function": {
-            "name": "add",
-            "description": "Add two integers.",
-            "parameters": {
-                "type": "object",
-                "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-                "required": ["a", "b"],
-            },
-        },
-    }
-    resp = OllamaClient(model).chat(
-        [Message(role="user", content="Use the add tool to add 17 and 25.")], tools=[tool]
+    client, provider = make_client(model, base_url, key_env)
+    typer.echo(f"Probing {model} ({provider}). This takes a little while...")
+    profile = run_probe(client, provider)
+    typer.echo(f"tool calling works: {profile.native_tools}")
+    typer.echo(f"generation speed: {profile.gen_tps} tokens/s")
+    typer.echo(
+        f"prompt reading speed: {profile.prompt_tps} tokens/s "
+        f"(prompt was {profile.tested_prompt_tokens} tokens)"
     )
-    calls = resp.message.tool_calls
-    print(f"model: {model}")
-    print(f"tool call made: {bool(calls)}")
-    if calls:
-        print(f"call: {calls[0].name} {calls[0].arguments}")
-    else:
-        print(f"text reply instead: {resp.message.content[:120]}")
-    print(f"seconds: {resp.latency_s:.1f}, tokens out: {resp.usage.completion_tokens}")
+    if save:
+        save_profile(profile, DEFAULT_PATH)
+        typer.echo(f"saved to {DEFAULT_PATH}")
 
 
 @app.command()
@@ -56,13 +51,9 @@ def ask(
 ) -> None:
     """Send one prompt. Uses Ollama unless --base-url and --key-env are given."""
     from harness.gateway.base import Message
-    from harness.gateway.ollama import OllamaClient
-    from harness.gateway.openai_compat import OpenAICompatClient
+    from harness.gateway.factory import make_client
 
-    if base_url:
-        client = OpenAICompatClient(model, base_url, key_env)
-    else:
-        client = OllamaClient(model)
+    client, _ = make_client(model, base_url, key_env)
     resp = client.chat([Message(role="user", content=prompt)])
     typer.echo(resp.message.content)
     typer.echo(

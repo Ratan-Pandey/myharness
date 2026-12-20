@@ -59,7 +59,10 @@ class OpenAICompatClient:
         self._sleep = sleep
 
     def chat(
-        self, messages: list[Message], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> ModelResponse:
         key = os.environ.get(self._key_env)
         if not key:
@@ -68,8 +71,8 @@ class OpenAICompatClient:
             "model": self.name,
             "messages": [_to_wire(m) for m in messages],
         }
-        if tools:
-            payload["tools"] = tools
+        if max_tokens:
+            payload["max_tokens"] = max_tokens
         headers = {"Authorization": f"Bearer {key}"}
         start = time.perf_counter()
         for attempt in range(self._max_retries + 1):

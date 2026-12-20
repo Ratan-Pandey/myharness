@@ -30,13 +30,19 @@ class ModelResponse:
     message: Message
     usage: Usage
     latency_s: float
+    # Optional timings in seconds when the backend reports them (Ollama does):
+    # load_s, prompt_eval_s, eval_s
+    extra: dict[str, float] = field(default_factory=dict)
 
 
 class ModelClient(Protocol):
     name: str
 
     def chat(
-        self, messages: list[Message], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> ModelResponse: ...
 
 
@@ -48,6 +54,9 @@ class FakeClient:
         self._script = list(script)
 
     def chat(
-        self, messages: list[Message], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> ModelResponse:
         return self._script.pop(0)

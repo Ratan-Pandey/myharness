@@ -29,7 +29,10 @@ class OllamaClient:
         self._http = http or httpx.Client(timeout=600.0)
 
     def chat(
-        self, messages: list[Message], tools: list[dict[str, Any]] | None = None
+        self,
+        messages: list[Message],
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> ModelResponse:
         payload: dict[str, Any] = {
             "model": self.name,
@@ -38,17 +41,33 @@ class OllamaClient:
         }
         if tools:
             payload["tools"] = tools
+        if max_tokens:
+            payload["options"] = {"num_predict": max_tokens}
         start = time.perf_counter()
         r = self._http.post(f"{self._host}/api/chat", json=payload)
         r.raise_for_status()
         data = r.json()
         msg = data["message"]
         calls = [
-            ToolCall(id=f"call_{i}", name=c["function"]["name"], arguments=c["function"]["arguments"])
+            ToolCall(
+                id=f"call_{i}",
+                name=c["function"]["name"],
+                arguments=c["function"]["arguments"],
+            )
             for i, c in enumerate(msg.get("tool_calls") or [])
         ]
+        extra = {
+            key: data[field] / 1e9
+            for key, field in (
+                ("load_s", "load_duration"),
+                ("prompt_eval_s", "prompt_eval_duration"),
+                ("eval_s", "eval_duration"),
+            )
+            if field in data
+        }
         return ModelResponse(
             message=Message(role="assistant", content=msg.get("content", ""), tool_calls=calls),
             usage=Usage(data.get("prompt_eval_count", 0), data.get("eval_count", 0)),
             latency_s=time.perf_counter() - start,
+            extra=extra,
         )
