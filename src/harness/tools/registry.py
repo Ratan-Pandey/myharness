@@ -34,13 +34,39 @@ class ToolRegistry:
     def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
 
-    def run(self, name: str, args: dict[str, Any]) -> str:
+    def names(self) -> set[str]:
+        return set(self._tools)
+
+    def validate(self, name: str, args: dict[str, Any]) -> str | None:
+        """Return an error message for the model if the call is wrong, else None."""
         tool = self._tools.get(name)
         if tool is None:
             known = ", ".join(self._tools)
             return f"ERROR: unknown tool '{name}'. Available tools: {known}."
         if "__invalid_json__" in args:
             return "ERROR: your tool arguments were not valid JSON. Send them again as a JSON object."
+        props = tool.parameters.get("properties", {})
+        required = tool.parameters.get("required", [])
+        unexpected = [k for k in args if k not in props]
+        missing = [k for k in required if k not in args]
+        if unexpected or missing:
+            problems = []
+            if unexpected:
+                problems.append("unexpected: " + ", ".join(unexpected))
+            if missing:
+                problems.append("missing: " + ", ".join(missing))
+            expected = ", ".join(f"{k} ({v.get('type', 'any')})" for k, v in props.items())
+            return (
+                f"ERROR: wrong arguments for {name} ({'; '.join(problems)}). "
+                f"Expected arguments: {expected}. Call it again using exactly these names."
+            )
+        return None
+
+    def run(self, name: str, args: dict[str, Any]) -> str:
+        error = self.validate(name, args)
+        if error:
+            return error
+        tool = self._tools[name]
         try:
             return tool.handler(**args)
         except TypeError as e:

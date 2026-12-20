@@ -7,11 +7,13 @@ from typing import Any
 
 from harness.events.log import EventLog
 from harness.gateway.base import Message, ModelClient
+from harness.gateway.toolcall_fallback import extract_text_tool_calls
 from harness.tools.registry import ToolRegistry
 
 SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder (the workspace).
 Rules:
 - Use the tools to do the work. Paths are relative to the workspace.
+- Call tools through the tool-calling mechanism, never by writing JSON in your reply, and use the exact argument names from the tool definitions.
 - Look at existing files before changing them.
 - After writing code, run it with run_command to check that it works. If it fails, read the error and fix it.
 - Keep changes small and only do what the task asks.
@@ -51,6 +53,11 @@ def run_agent(
         prompt_total += resp.usage.prompt_tokens
         completion_total += resp.usage.completion_tokens
         msg = resp.message
+        if not msg.tool_calls:
+            found = extract_text_tool_calls(msg.content, registry.names())
+            if found:
+                msg = Message(role="assistant", content=msg.content, tool_calls=found)
+                log.emit("fallback_tool_call", step=step, count=len(found))
         log.emit(
             "model_response",
             step=step,
@@ -68,13 +75,18 @@ def run_agent(
 
         for call in msg.tool_calls:
             tool = registry.get(call.name)
-            approved = True
-            if tool is not None and tool.risk == "exec" and approve is not None:
-                approved = approve(call.name, call.arguments)
-            if approved:
-                result = registry.run(call.name, call.arguments)
+            approved: bool | None = True
+            error = registry.validate(call.name, call.arguments)
+            if error:
+                approved = None  # never ask the user about a malformed call
+                result = error
             else:
-                result = "The user denied this action. Do not retry it; choose another approach."
+                if tool is not None and tool.risk == "exec" and approve is not None:
+                    approved = approve(call.name, call.arguments)
+                if approved:
+                    result = registry.run(call.name, call.arguments)
+                else:
+                    result = "The user denied this action. Do not retry it; choose another approach."
             log.emit(
                 "tool_result",
                 step=step,

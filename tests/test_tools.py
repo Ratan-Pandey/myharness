@@ -37,3 +37,12 @@ def test_unknown_tool_and_bad_arguments(tmp_path):
 
 def test_missing_file_message_helps(tmp_path):
     assert "does not exist" in registry(tmp_path).run("read_file", {"path": "nope.py"})
+
+
+
+
+def test_wrong_argument_name_lists_expected_names(tmp_path):
+    result = registry(tmp_path).run("run_command", {"cmd": "echo hi"})
+    assert result.startswith("ERROR: wrong arguments for run_command")
+    assert "unexpected: cmd" in result and "missing: command" in result
+    assert "command (string)" in result
