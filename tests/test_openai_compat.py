@@ -82,3 +82,15 @@ def test_invalid_json_arguments_are_flagged(monkeypatch):
         [Message(role="user", content="hi")]
     )
     assert "__invalid_json__" in resp.message.tool_calls[0].arguments
+
+
+
+
+def test_error_message_includes_the_server_explanation(monkeypatch):
+    from harness.gateway.base import ModelAPIError
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    body = {"error": {"message": "tool_use_failed", "failed_generation": "<oops>"}}
+    client = make_client(lambda request: httpx.Response(400, json=body))
+    with pytest.raises(ModelAPIError, match="tool_use_failed"):
+        client.chat([Message(role="user", content="hi")])    

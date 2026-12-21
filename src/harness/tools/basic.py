@@ -38,7 +38,7 @@ def make_basic_tools(workspace: Path) -> list[Tool]:
     def write_file(path: str, content: str) -> str:
         p = resolve_in_workspace(workspace, path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
+        p.write_text(content, encoding="utf-8", newline="\n")
         return f"wrote {len(content)} characters to {path}"
 
     def run_command(command: str) -> str:

@@ -56,7 +56,7 @@ def run_probe(client: ModelClient, provider: str) -> ModelProfile:
     tool_resp = client.chat(
         [Message(role="user", content="Use the add tool to add 17 and 25.")],
         tools=[ADD_TOOL],
-        max_tokens=128,
+        max_tokens=1024,
     )
     native_tools = _tool_call_is_correct(tool_resp)
 

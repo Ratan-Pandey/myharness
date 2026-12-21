@@ -3,6 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+import httpx
+
+
+class ModelAPIError(RuntimeError):
+    """A model server answered with an error. The message includes the server's explanation."""
+
+
+def check_response(r: httpx.Response) -> None:
+    if r.status_code >= 400:
+        raise ModelAPIError(f"HTTP {r.status_code} from {r.request.url}: {r.text[:800]}")
+
 
 @dataclass
 class ToolCall:

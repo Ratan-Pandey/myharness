@@ -157,3 +157,43 @@ def test_model_that_invents_a_tool_name_gets_corrected(tmp_path):
     assert (work / "calc.py").read_text() == "print(1)\n"
     first = next(e for e in read_events(tmp_path) if e["type"] == "tool_result")
     assert "unknown tool 'create_file'" in first["result"]
+
+
+
+
+
+def test_gate_makes_agent_fix_a_failed_run_before_finishing(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    script = [
+        reply(calls=[call("run_command", command="exit 1")]),
+        reply(content="Done."),  # gate: last command failed, so this is not accepted
+        reply(calls=[call("run_command", command="echo ok")]),
+        reply(content="Fixed and verified."),
+    ]
+    client = FakeClient(script)
+    reg = ToolRegistry(make_basic_tools(work))
+    log = EventLog(tmp_path / "logs" / "s.jsonl")
+    result = run_agent(client, "t", reg, log)
+    assert result.stopped == "done"
+    assert result.final_text == "Fixed and verified."
+    assert result.steps == 4
+    assert any(e["type"] == "nudge" for e in read_events(tmp_path))
+
+
+def test_gate_gives_up_after_two_nudges(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    script = [
+        reply(calls=[call("run_command", command="exit 1")]),
+        reply(content="Done."),
+        reply(content="Still done."),
+        reply(content="Really done."),
+    ]
+    client = FakeClient(script)
+    reg = ToolRegistry(make_basic_tools(work))
+    log = EventLog(tmp_path / "logs" / "s.jsonl")
+    result = run_agent(client, "t", reg, log)
+    assert result.stopped == "done"
+    assert result.final_text == "Really done."
+    assert sum(e["type"] == "nudge" for e in read_events(tmp_path)) == 2    

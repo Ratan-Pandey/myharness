@@ -95,6 +95,8 @@ def agent(
                 typer.echo(f"[step {event['step']}] -> {call['name']} {str(call['arguments'])[:200]}")
         elif kind == "tool_result":
             typer.echo(f"[step {event['step']}] <- {event['result'][:200]!r}")
+        elif kind == "nudge":
+            typer.echo(f"[step {event['step']}] harness: last command looked like a failure, asking the agent to fix it")
         elif kind == "stop":
             typer.echo(f"stopped: {event['reason']} after {event['steps']} steps")
 

@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from harness.gateway.base import Message, ModelResponse, ToolCall, Usage
+from harness.gateway.base import Message, ModelResponse, ToolCall, Usage, check_response
 
 
 def _to_wire(m: Message) -> dict[str, Any]:
@@ -45,7 +45,7 @@ class OllamaClient:
             payload["options"] = {"num_predict": max_tokens}
         start = time.perf_counter()
         r = self._http.post(f"{self._host}/api/chat", json=payload)
-        r.raise_for_status()
+        check_response(r)
         data = r.json()
         msg = data["message"]
         calls = [

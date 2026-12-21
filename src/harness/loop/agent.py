@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import platform
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,10 +17,23 @@ Rules:
 - Call tools through the tool-calling mechanism, never by writing JSON in your reply, and use the exact argument names from the tool definitions.
 - Look at existing files before changing them.
 - After writing code, run it with run_command to check that it works. If it fails, read the error and fix it.
+- When you test your code, use exactly the inputs given in the task.
 - Keep changes small and only do what the task asks.
 - When the task is finished, reply with a short summary and do not call any tool.
 - If you cannot finish, say exactly what is blocking you.
 - Shell commands run on {os_name}; use commands that work there (for example dir on Windows, ls on Linux)."""
+
+
+MAX_NUDGES = 2
+
+
+def looks_failed(result: str) -> bool:
+    """True if a run_command result looks like a failure (non-zero exit, traceback or an error message)."""
+    first_line, _, body = result.partition("\n")
+    match = re.match(r"exit code (-?\d+)", first_line)
+    if match and match.group(1) != "0":
+        return True
+    return bool(re.search(r"Traceback \(most recent call last\)|\berror\b", body, re.IGNORECASE))
 
 
 @dataclass
@@ -47,6 +61,8 @@ def run_agent(
     log.emit("task", task=task, model=client.name)
     prompt_total = 0
     completion_total = 0
+    last_command_result: str | None = None
+    nudges = 0
 
     for step in range(1, max_steps + 1):
         resp = client.chat(messages, tools=registry.schemas())
@@ -70,6 +86,25 @@ def run_agent(
         messages.append(msg)
 
         if not msg.tool_calls:
+            if (
+                last_command_result is not None
+                and nudges < MAX_NUDGES
+                and looks_failed(last_command_result)
+            ):
+                nudges += 1
+                log.emit("nudge", step=step, count=nudges)
+                messages.append(
+                    Message(
+                        role="user",
+                        content=(
+                            "Your last command output looks like a failure:\n"
+                            f"{last_command_result[:500]}\n"
+                            "If this is a bug in your code, fix it and run it again with the inputs "
+                            "from the task. If it is not a failure, explain why."
+                        ),
+                    )
+                )
+                continue
             log.emit("stop", reason="done", steps=step)
             return AgentResult(msg.content, "done", step, prompt_total, completion_total)
 
@@ -85,6 +120,8 @@ def run_agent(
                     approved = approve(call.name, call.arguments)
                 if approved:
                     result = registry.run(call.name, call.arguments)
+                    if call.name == "run_command":
+                        last_command_result = result
                 else:
                     result = "The user denied this action. Do not retry it; choose another approach."
             log.emit(

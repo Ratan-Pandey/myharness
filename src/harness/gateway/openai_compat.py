@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from harness.gateway.base import Message, ModelResponse, ToolCall, Usage
+from harness.gateway.base import Message, ModelResponse, ToolCall, Usage, check_response
 
 RETRY_STATUS = {429, 500, 502, 503}
 
@@ -80,7 +80,7 @@ class OpenAICompatClient:
             if r.status_code in RETRY_STATUS and attempt < self._max_retries:
                 self._sleep(min(2**attempt, 20))
                 continue
-            r.raise_for_status()
+            check_response(r)
             break
         data = r.json()
         msg = data["choices"][0]["message"]

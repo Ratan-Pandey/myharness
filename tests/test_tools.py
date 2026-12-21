@@ -46,3 +46,10 @@ def test_wrong_argument_name_lists_expected_names(tmp_path):
     assert result.startswith("ERROR: wrong arguments for run_command")
     assert "unexpected: cmd" in result and "missing: command" in result
     assert "command (string)" in result
+
+
+
+
+def test_write_file_keeps_exact_newlines(tmp_path):
+    registry(tmp_path).run("write_file", {"path": "x.py", "content": "a\nb\n"})
+    assert (tmp_path / "x.py").read_bytes() == b"a\nb\n"
