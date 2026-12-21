@@ -125,7 +125,15 @@ def agent(
     log = EventLog(log_path, echo=show)
     typer.echo(f"workspace: {root.resolve()}  log: {log_path}")
     try:
-        result = run_agent(client, task, registry, log, max_steps=max_steps, approve=approve)
+                result = run_agent(
+            client,
+            task,
+            registry,
+            log,
+            max_steps=max_steps,
+            approve=approve,
+            completion_gate=not no_gate,
+        )
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
     typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")

@@ -53,6 +53,7 @@ def run_agent(
     max_steps: int = 12,
     max_total_tokens: int = 60_000,
     approve: Callable[[str, dict[str, Any]], bool] | None = None,
+    completion_gate: bool = True,
 ) -> AgentResult:
     messages = [
         Message(role="system", content=SYSTEM_PROMPT.format(os_name=platform.system())),
@@ -86,8 +87,8 @@ def run_agent(
         messages.append(msg)
 
         if not msg.tool_calls:
-            if (
-                last_command_result is not None
+            if (completion_gate
+                and last_command_result is not None
                 and nudges < MAX_NUDGES
                 and looks_failed(last_command_result)
             ):

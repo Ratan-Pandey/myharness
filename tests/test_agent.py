@@ -197,3 +197,16 @@ def test_gate_gives_up_after_two_nudges(tmp_path):
     assert result.stopped == "done"
     assert result.final_text == "Really done."
     assert sum(e["type"] == "nudge" for e in read_events(tmp_path)) == 2    
+
+
+
+def test_gate_can_be_switched_off(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    script = [reply(calls=[call("run_command", command="exit 1")]), reply(content="Done.")]
+    client = FakeClient(script)
+    reg = ToolRegistry(make_basic_tools(work))
+    log = EventLog(tmp_path / "logs" / "s.jsonl")
+    result = run_agent(client, "t", reg, log, completion_gate=False)
+    assert result.steps == 2 and result.final_text == "Done."
+    assert not any(e["type"] == "nudge" for e in read_events(tmp_path))    
