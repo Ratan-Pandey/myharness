@@ -43,3 +43,19 @@ def test_probe_detects_failed_tool_call():
 def test_probe_detects_wrong_arguments():
     script = [text(5, 2), tool_response(1, 2), text(1500, 3), text(20, 60)]
     assert run_probe(FakeClient(script), "ollama").native_tools is False
+
+
+
+
+def test_probe_notes_when_the_tool_call_was_recovered():
+    call = ToolCall(id="1", name="add", arguments={"a": 17, "b": 25})
+    recovered = ModelResponse(
+        message=Message(role="assistant", tool_calls=[call]),
+        usage=Usage(),
+        latency_s=1.0,
+        extra={"recovered_tool_call": 1.0},
+    )
+    script = [text(5, 2), recovered, text(1500, 3), text(20, 60)]
+    profile = run_probe(FakeClient(script), "openai_compat")
+    assert profile.native_tools is True
+    assert "recovered" in profile.notes    

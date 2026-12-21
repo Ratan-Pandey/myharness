@@ -1,7 +1,13 @@
+import httpx
 import typer
 from rich import print
 
 app = typer.Typer()
+
+
+def _fail(error: Exception) -> None:
+    typer.echo(f"ERROR: {error}", err=True)
+    raise typer.Exit(1)
 
 
 @app.command()
@@ -30,8 +36,13 @@ def probe(
 
     client, provider = make_client(model, base_url, key_env)
     typer.echo(f"Probing {model} ({provider}). This takes a little while...")
-    profile = run_probe(client, provider)
+    try:
+        profile = run_probe(client, provider)
+    except (RuntimeError, httpx.HTTPError) as e:
+        _fail(e)
     typer.echo(f"tool calling works: {profile.native_tools}")
+    if profile.notes:
+        typer.echo(f"note: {profile.notes}")
     typer.echo(f"generation speed: {profile.gen_tps} tokens/s")
     typer.echo(
         f"prompt reading speed: {profile.prompt_tps} tokens/s "
@@ -54,7 +65,10 @@ def ask(
     from harness.gateway.factory import make_client
 
     client, _ = make_client(model, base_url, key_env)
-    resp = client.chat([Message(role="user", content=prompt)])
+    try:
+        resp = client.chat([Message(role="user", content=prompt)])
+    except (RuntimeError, httpx.HTTPError) as e:
+        _fail(e)
     typer.echo(resp.message.content)
     typer.echo(
         f"-- {model}: {resp.latency_s:.1f}s, "
@@ -108,7 +122,10 @@ def agent(
     log_path = new_log_path()
     log = EventLog(log_path, echo=show)
     typer.echo(f"workspace: {root.resolve()}  log: {log_path}")
-    result = run_agent(client, task, registry, log, max_steps=max_steps, approve=approve)
+    try:
+        result = run_agent(client, task, registry, log, max_steps=max_steps, approve=approve)
+    except (RuntimeError, httpx.HTTPError) as e:
+        _fail(e)
     typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")
     if result.final_text:
         typer.echo(f"\nFINAL: {result.final_text}")

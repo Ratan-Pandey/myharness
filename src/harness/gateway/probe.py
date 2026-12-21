@@ -59,6 +59,7 @@ def run_probe(client: ModelClient, provider: str) -> ModelProfile:
         max_tokens=1024,
     )
     native_tools = _tool_call_is_correct(tool_resp)
+    recovered = bool(tool_resp.extra.get("recovered_tool_call"))
 
     # 3. Prompt-reading speed on a long prompt.
     long_resp = client.chat([Message(role="user", content=long_prompt())], max_tokens=8)
@@ -76,4 +77,5 @@ def run_probe(client: ModelClient, provider: str) -> ModelProfile:
         gen_tps=_gen_tps(gen_resp),
         prompt_tps=_prompt_tps(long_resp),
         tested_prompt_tokens=long_resp.usage.prompt_tokens or None,
+        notes="tool call recovered from a provider error (tool_use_failed)" if recovered else "",
     )

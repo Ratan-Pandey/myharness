@@ -93,4 +93,61 @@ def test_error_message_includes_the_server_explanation(monkeypatch):
     body = {"error": {"message": "tool_use_failed", "failed_generation": "<oops>"}}
     client = make_client(lambda request: httpx.Response(400, json=body))
     with pytest.raises(ModelAPIError, match="tool_use_failed"):
-        client.chat([Message(role="user", content="hi")])    
+        client.chat([Message(role="user", content="hi")])   
+
+
+
+
+ADD_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "add",
+        "description": "Add two integers.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+
+GROQ_REJECTION = {
+    "error": {
+        "message": "Tool choice is none, but model called a tool",
+        "type": "invalid_request_error",
+        "code": "tool_use_failed",
+        "failed_generation": '{"name": "add", "arguments": {"a":17,"b":25}}',
+    }
+}
+
+
+def test_sends_tool_choice_auto_only_when_tools_are_given(monkeypatch):
+    import json
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json=OK_BODY)
+
+    client = make_client(handler)
+    client.chat([Message(role="user", content="hi")], tools=[ADD_TOOL])
+    client.chat([Message(role="user", content="hi")])
+    assert seen[0]["tool_choice"] == "auto"
+    assert "tool_choice" not in seen[1]
+
+
+def test_recovers_a_tool_call_from_a_tool_use_failed_error(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    client = make_client(lambda request: httpx.Response(400, json=GROQ_REJECTION))
+    resp = client.chat([Message(role="user", content="add")], tools=[ADD_TOOL])
+    call = resp.message.tool_calls[0]
+    assert call.name == "add" and call.arguments == {"a": 17, "b": 25}
+    assert resp.extra["recovered_tool_call"] == 1.0
+
+
+def test_unrecoverable_tool_use_failed_still_raises(monkeypatch):
+    from harness.gateway.base import ModelAPIError
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    body = {"error": {"code": "tool_use_failed", "message": "bad", "failed_generation": "nonsense"}}
+    client = make_client(lambda request: httpx.Response(400, json=body))
+    with pytest.raises(ModelAPIError):
+        client.chat([Message(role="user", content="add")], tools=[ADD_TOOL])

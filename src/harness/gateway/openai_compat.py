@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 
 from harness.gateway.base import Message, ModelResponse, ToolCall, Usage, check_response
+from harness.gateway.toolcall_fallback import extract_text_tool_calls
 
 RETRY_STATUS = {429, 500, 502, 503}
 
@@ -37,6 +38,30 @@ def _parse_args(raw: Any) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {"__invalid_json__": str(raw)}
     return value if isinstance(value, dict) else {"__invalid_json__": str(raw)}
+
+
+def _recover_failed_tool_call(
+    r: httpx.Response, tool_names: set[str], started: float
+) -> ModelResponse | None:
+    """Some servers (Groq) reject a model's tool call with HTTP 400 'tool_use_failed' but include
+    what the model wrote. If that text holds a valid call, use it instead of failing."""
+    if r.status_code != 400 or not tool_names:
+        return None
+    try:
+        error = r.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(error, dict) or error.get("code") != "tool_use_failed":
+        return None
+    calls = extract_text_tool_calls(str(error.get("failed_generation") or ""), tool_names)
+    if not calls:
+        return None
+    return ModelResponse(
+        message=Message(role="assistant", content="", tool_calls=calls),
+        usage=Usage(),
+        latency_s=time.perf_counter() - started,
+        extra={"recovered_tool_call": 1.0},
+    )
 
 
 class OpenAICompatClient:
@@ -71,6 +96,10 @@ class OpenAICompatClient:
             "model": self.name,
             "messages": [_to_wire(m) for m in messages],
         }
+        tool_names = {t["function"]["name"] for t in tools or []}
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
         if max_tokens:
             payload["max_tokens"] = max_tokens
         headers = {"Authorization": f"Bearer {key}"}
@@ -80,6 +109,9 @@ class OpenAICompatClient:
             if r.status_code in RETRY_STATUS and attempt < self._max_retries:
                 self._sleep(min(2**attempt, 20))
                 continue
+            recovered = _recover_failed_tool_call(r, tool_names, start)
+            if recovered:
+                return recovered
             check_response(r)
             break
         data = r.json()
