@@ -87,6 +87,7 @@ def agent(
     key_env: str = "",
     max_steps: int = 12,
     auto_approve: bool = False,
+    no_gate: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
