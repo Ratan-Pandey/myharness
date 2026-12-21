@@ -1,0 +1,1 @@
+Create calc.py, a command-line calculator. Usage: python calc.py NUMBER1 OPERATOR NUMBER2, where OPERATOR is one of + - * /. Print only the result. If you divide by zero, print an error message instead of crashing. Then run it with 6 + 7.

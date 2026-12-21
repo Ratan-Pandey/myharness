@@ -1,3 +1,5 @@
+from typing import Annotated
+
 import httpx
 import typer
 from rich import print
@@ -129,3 +131,24 @@ def agent(
     typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")
     if result.final_text:
         typer.echo(f"\nFINAL: {result.final_text}")
+
+
+
+@app.command()
+def report(
+    paths: Annotated[
+        list[str] | None,
+        typer.Argument(help="Log files. Default: the newest logs in .harness/logs"),
+    ] = None,
+    last: Annotated[int, typer.Option(help="How many newest logs to show when no paths are given")] = 5,
+) -> None:
+    """Compare agent runs: print one table row per session log."""
+    from pathlib import Path
+
+    from harness.events.summary import markdown_table, summarize
+
+    files = [Path(p) for p in paths] if paths else sorted(Path(".harness/logs").glob("*.jsonl"))[-last:]
+    if not files:
+        typer.echo("No logs found in .harness/logs")
+        raise typer.Exit(1)
+    typer.echo(markdown_table([summarize(f) for f in files]))        
