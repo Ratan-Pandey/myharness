@@ -39,11 +39,22 @@ def execute_call(
             False,
             decision.rule,
         )
-    # If approval is needed and nobody can give it, the answer is no.
-    if decision.action == "ask" and not (approve and approve(call.name, call.arguments)):
-        return Outcome(
-            "The user denied this action. Do not retry it; choose another approach.",
-            False,
-            decision.rule,
-        )
+    if decision.action == "ask":
+        planned = registry.plan(call.name, call.arguments)
+        if isinstance(planned, str):  # it would fail anyway, so do not ask
+            return Outcome(planned, None, decision.rule)
+        # If approval is needed and nobody can give it, the answer is no.
+        if not (approve and approve(call.name, call.arguments)):
+            return Outcome(
+                "The user denied this action. Do not retry it; choose another approach.",
+                False,
+                decision.rule,
+            )
+        if registry.plan(call.name, call.arguments) != planned:
+            return Outcome(
+                "ERROR: the file changed while waiting for approval. Nothing was written. "
+                "View it again.",
+                None,
+                decision.rule,
+            )
     return Outcome(registry.run(call.name, call.arguments), True, decision.rule)

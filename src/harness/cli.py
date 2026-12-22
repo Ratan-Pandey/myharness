@@ -95,6 +95,7 @@ def agent(
     no_hints: bool = False,
     no_policy: bool = False,
     rules: str = "",
+    ask_writes: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
@@ -104,6 +105,7 @@ def agent(
     from harness.loop.agent import run_agent
     from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.tools.basic import make_basic_tools
+    from harness.tools.diff import Change, visible
     from harness.tools.files import make_v2_tools
     from harness.tools.registry import ToolRegistry
 
@@ -116,6 +118,10 @@ def agent(
             policy = Policy(root, Path(rules) if rules else DEFAULT_RULES)
         except (OSError, ValueError, KeyError) as e:
             _fail(e)
+    if ask_writes:
+        if policy is None:
+            _fail(ValueError("--ask-writes needs the policy; remove --no-policy"))
+        policy.defaults["write"] = "ask"
     if tools not in ("basic", "v2"):
         _fail(ValueError("--tools must be 'basic' or 'v2'"))
     if tools == "basic":
@@ -152,11 +158,15 @@ def agent(
             decision = policy.check(registry.get(tool).risk, args)
             why = f" (rule: {decision.rule}) {decision.reason}"
         typer.echo(f"\nAPPROVAL NEEDED: {tool}{why}")
-        for key, value in args.items():
-            text = str(value)
-            # show control characters as text, so output cannot disguise what will run
-            shown = text if text.replace("\n", "").isprintable() else repr(text)
-            typer.echo(f"  {key}: {shown}")
+        planned = registry.plan(tool, args)
+        if isinstance(planned, Change):
+            colours = {"+": "green", "-": "red", "@": "cyan"}
+            for line in planned.diff().split("\n"):
+                typer.secho(line, fg=colours.get(line[:1]))
+        else:
+            for key, value in args.items():
+                lines = "\n    ".join(visible(line) for line in str(value).split("\n"))
+                typer.echo(f"  {key}: {lines}")
         return typer.confirm("Allow?")
 
     log_path = new_log_path()

@@ -4,6 +4,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from harness.tools.diff import Change
+
 
 @dataclass
 class Tool:
@@ -12,6 +14,8 @@ class Tool:
     parameters: dict[str, Any]  # JSON schema
     risk: str  # "read", "write" or "exec"
     handler: Callable[..., str]
+    # For write tools: what would change, or an error message, without changing anything.
+    plan: Callable[..., Change | str] | None = None
 
 
 class ToolRegistry:
@@ -61,6 +65,16 @@ class ToolRegistry:
                 f"Expected arguments: {expected}. Call it again using exactly these names."
             )
         return None
+
+    def plan(self, name: str, args: dict[str, Any]) -> Change | str | None:
+        """Preview a write. None means this tool has no preview."""
+        tool = self._tools.get(name)
+        if tool is None or tool.plan is None:
+            return None
+        try:
+            return tool.plan(**args)
+        except Exception as e:  # noqa: BLE001 - same handling as run
+            return f"ERROR: {type(e).__name__}: {e}"
 
     def run(self, name: str, args: dict[str, Any]) -> str:
         error = self.validate(name, args)

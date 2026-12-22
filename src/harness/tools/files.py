@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
 from harness.tools.basic import clean_path, make_basic_tools, resolve_in_workspace
+from harness.tools.diff import Change, newline_of
 from harness.tools.registry import Tool
 
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
@@ -103,11 +104,12 @@ def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True,
         body = "\n".join(f"{start + i:>4} | {line}" for i, line in enumerate(window))
         return f"{header}\n{body}"
 
-    def edit_file(path: str, old_text: str, new_text: str) -> str:
+    def plan_edit(path: str, old_text: str, new_text: str) -> Change | str:
         p = resolve_in_workspace(root, path)
         if not p.is_file():
             return not_found("file", path)
         content = p.read_text(encoding="utf-8")
+        old_text, new_text = (t.replace("\r\n", "\n") for t in (old_text, new_text))
         count = content.count(old_text) if old_text else 0
         if count == 0:
             return "ERROR: old_text was not found. View the file again and copy the exact lines, without line numbers."
@@ -117,21 +119,34 @@ def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True,
         problem = _syntax_error(path, updated) if lint else None
         if problem:
             return f"ERROR: edit rejected, the file is unchanged. It would cause a syntax error at {problem}"
-        p.write_text(updated, encoding="utf-8", newline="\n")
-        return f"edited {clean_path(root, path)}"
+        return Change(clean_path(root, path), p, content, updated, newline_of(p))
 
-    def write_file(path: str, content: str) -> str:
+    def edit_file(path: str, old_text: str, new_text: str) -> str:
+        change = plan_edit(path, old_text, new_text)
+        if isinstance(change, str):
+            return change
+        change.apply()
+        return f"edited {change.name}"
+
+    def plan_write(path: str, content: str) -> Change | str:
         p = resolve_in_workspace(root, path)
         problem = _syntax_error(path, content) if lint else None
         if problem:
             return f"ERROR: file not written. It has a syntax error at {problem}. Send plain code, not a diff."
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8", newline="\n")
-        return f"wrote {len(content)} characters to {clean_path(root, path)}"
+        before = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
+        content = content.replace("\r\n", "\n")
+        return Change(clean_path(root, path), p, before, content, newline_of(p))
 
-    def tool(name, description, props, required, risk, handler) -> Tool:
+    def write_file(path: str, content: str) -> str:
+        change = plan_write(path, content)
+        if isinstance(change, str):
+            return change
+        change.apply()
+        return f"wrote {len(change.after)} characters to {change.name}"
+
+    def tool(name, description, props, required, risk, handler, plan=None) -> Tool:
         parameters = {"type": "object", "properties": props, "required": required}
-        return Tool(name, description, parameters, risk, handler)
+        return Tool(name, description, parameters, risk, handler, plan)
 
     text = {"type": "string"}
     run_command = next(t for t in make_basic_tools(root) if t.name == "run_command")
@@ -145,8 +160,8 @@ def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True,
              {"path": text, "start_line": {"type": "integer"}}, ["path"], "read", view_file),
         tool("edit_file", "Replace old_text (must match exactly once) with new_text in an existing file.",
              {"path": text, "old_text": text, "new_text": text},
-             ["path", "old_text", "new_text"], "write", edit_file),
+             ["path", "old_text", "new_text"], "write", edit_file, plan_edit),
         tool("write_file", "Create a new file, or replace a whole file, with the given content.",
-             {"path": text, "content": text}, ["path", "content"], "write", write_file),
+             {"path": text, "content": text}, ["path", "content"], "write", write_file, plan_write),
         run_command,
     ]
