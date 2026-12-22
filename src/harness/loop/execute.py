@@ -1,0 +1,49 @@
+"""Run one tool call: validate it, apply the policy, ask the user if needed."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from harness.gateway.base import ToolCall
+from harness.policy.engine import Decision, Policy
+from harness.tools.registry import ToolRegistry
+
+Approver = Callable[[str, dict[str, Any]], bool]
+
+
+@dataclass
+class Outcome:
+    result: str
+    approved: bool | None  # None: the call was malformed, nobody was asked
+    rule: str = ""
+
+
+def execute_call(
+    call: ToolCall, registry: ToolRegistry, policy: Policy | None, approve: Approver | None
+) -> Outcome:
+    error = registry.validate(call.name, call.arguments)
+    if error:
+        return Outcome(error, None)
+    risk = registry.get(call.name).risk
+    if policy is not None:
+        decision = policy.check(risk, call.arguments)
+    else:
+        decision = Decision("ask" if risk == "exec" and approve else "allow", "no-policy")
+
+    if decision.action == "deny":
+        return Outcome(
+            f"ERROR: blocked by policy rule '{decision.rule}': {decision.reason}. "
+            "Do not retry it; choose another approach.",
+            False,
+            decision.rule,
+        )
+    # If approval is needed and nobody can give it, the answer is no.
+    if decision.action == "ask" and not (approve and approve(call.name, call.arguments)):
+        return Outcome(
+            "The user denied this action. Do not retry it; choose another approach.",
+            False,
+            decision.rule,
+        )
+    return Outcome(registry.run(call.name, call.arguments), True, decision.rule)

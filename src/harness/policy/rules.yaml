@@ -1,0 +1,69 @@
+# Policy rules. Strictest match wins: deny, then ask, then allow.
+# This is a guard against mistakes, NOT a sandbox: command patterns can be bypassed.
+defaults:
+  read: allow
+  write: allow
+  exec: ask
+
+rules:
+  - name: secret-files
+    action: deny
+    risks: [read, write]
+    reason: this file may hold secrets
+    paths: ['.env', '.env.*', '*.pem', '*.key', 'id_rsa*', 'id_ed25519*']
+
+  - name: internal-folders
+    action: deny
+    risks: [read, write]
+    reason: version control and harness files are off limits
+    paths: ['.git', '.git/*', '*/.git', '*/.git/*', '.harness', '.harness/*']
+
+  - name: protect-tests
+    action: ask
+    risks: [write]
+    existing: true
+    reason: this changes an existing test file
+    paths: ['tests/*', '*/tests/*', 'test_*.py', '*_test.py', 'conftest.py']
+
+  - name: recursive-delete
+    action: deny
+    risks: [exec]
+    reason: recursive or forced mass delete
+    commands:
+      - '\brm\s+(\S+\s+)*-(\w*r\w*|-recursive)\b'
+      - '\b(rmdir|rd|del|erase)\b.*\s/s\b'
+      - '\b(remove-item|ri)\b.*\s-r(ecurse)?\b'
+
+  - name: system-change
+    action: deny
+    risks: [exec]
+    reason: changes the machine outside the project
+    commands:
+      - '\bformat(\.com)?\s+[a-z]:'
+      - '\b(mkfs|diskpart|schtasks|set-executionpolicy)\b'
+      - '(^|[&|;]\s*)shutdown\b'
+      - '\breg(\.exe)?\s+(add|delete)\b'
+
+  - name: hidden-or-downloaded-code
+    action: deny
+    risks: [exec]
+    reason: runs code that cannot be reviewed
+    commands:
+      - '\b(curl|wget|iwr|irm|invoke-webrequest)\b.*\|\s*(sh|bash|powershell|pwsh|python|iex)\b'
+      - '\b(iex|invoke-expression)\b'
+      - '\s-(e|enc|encodedcommand)\s+[a-z0-9+/=]{16,}'
+
+  - name: publishing
+    action: deny
+    risks: [exec]
+    reason: publishing is done by the user
+    commands: ['\bgit\s+push\b']
+
+  - name: secret-access
+    action: deny
+    risks: [exec]
+    reason: the command reads secrets
+    commands:
+      - '\.env\b'
+      - '\b(id_rsa|id_ed25519)\b'
+      - '(\$env:|%)\w*(key|token|secret|password)'

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 
 from harness.tools.basic import clean_path, make_basic_tools, resolve_in_workspace
@@ -35,7 +35,8 @@ def _syntax_error(path: str, content: str) -> str | None:
     return None
 
 
-def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True) -> list[Tool]:
+def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True,
+                  hidden: Callable[[str], bool] | None = None) -> list[Tool]:
     root = workspace.resolve()
 
     def not_found(kind: str, path: str) -> str:
@@ -78,6 +79,8 @@ def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True) -> lis
             regex = re.compile(re.escape(pattern), re.IGNORECASE)
         matches: list[str] = []
         for file in found:
+            if hidden and hidden(file.resolve().relative_to(root).as_posix()):
+                continue
             try:
                 text = file.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):

@@ -93,6 +93,8 @@ def agent(
     drop: str = "",
     max_repeats: int = 3,
     no_hints: bool = False,
+    no_policy: bool = False,
+    rules: str = "",
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
@@ -100,6 +102,7 @@ def agent(
     from harness.events.log import EventLog, new_log_path
     from harness.gateway.factory import make_client
     from harness.loop.agent import run_agent
+    from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.tools.basic import make_basic_tools
     from harness.tools.files import make_v2_tools
     from harness.tools.registry import ToolRegistry
@@ -107,12 +110,19 @@ def agent(
     root = Path(workspace)
     root.mkdir(parents=True, exist_ok=True)
     client, _ = make_client(model, base_url, key_env)
+    policy = None
+    if not no_policy:
+        try:
+            policy = Policy(root, Path(rules) if rules else DEFAULT_RULES)
+        except (OSError, ValueError, KeyError) as e:
+            _fail(e)
     if tools not in ("basic", "v2"):
         _fail(ValueError("--tools must be 'basic' or 'v2'"))
     if tools == "basic":
         toolset = make_basic_tools(root)
     else:
-        toolset = make_v2_tools(root, lint=not no_lint, hints=not no_hints)
+        toolset = make_v2_tools(root, lint=not no_lint, hints=not no_hints,
+                                hidden=policy.unreadable if policy else None)
     dropped = {name.strip() for name in drop.split(",") if name.strip()}
     unknown = dropped - {t.name for t in toolset}
     if unknown:
@@ -137,7 +147,17 @@ def agent(
     def approve(tool: str, args: dict) -> bool:
         if auto_approve:
             return True
-        return typer.confirm(f"Run this command? {args.get('command')}")
+        why = ""
+        if policy:
+            decision = policy.check(registry.get(tool).risk, args)
+            why = f" (rule: {decision.rule}) {decision.reason}"
+        typer.echo(f"\nAPPROVAL NEEDED: {tool}{why}")
+        for key, value in args.items():
+            text = str(value)
+            # show control characters as text, so output cannot disguise what will run
+            shown = text if text.replace("\n", "").isprintable() else repr(text)
+            typer.echo(f"  {key}: {shown}")
+        return typer.confirm("Allow?")
 
     log_path = new_log_path()
     log = EventLog(log_path, echo=show)
@@ -152,6 +172,7 @@ def agent(
             approve=approve,
             completion_gate=not no_gate,
             max_repeats=max_repeats,
+            policy=policy,
         )
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)

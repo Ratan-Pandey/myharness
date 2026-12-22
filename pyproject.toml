@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "myharness"
 version = "0.0.1"
 requires-python = ">=3.11"
-dependencies = ["typer", "rich", "httpx"]
+dependencies = ["typer", "rich", "httpx", "pyyaml>=6.0.2"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
@@ -16,6 +16,9 @@ harness = "harness.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+harness = ["policy/rules.yaml"]
 
 
 [tool.pytest.ini_options]

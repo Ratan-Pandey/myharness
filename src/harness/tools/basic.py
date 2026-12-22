@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 from pathlib import Path, PurePosixPath
 
@@ -8,6 +10,14 @@ from harness.tools.registry import Tool
 MAX_READ_CHARS = 20_000
 MAX_OUTPUT_CHARS = 4_000
 COMMAND_TIMEOUT_S = 60
+
+
+SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+
+
+def safe_env() -> dict[str, str]:
+    """The environment for commands, without API keys and other secrets."""
+    return {k: v for k, v in os.environ.items() if not SECRET_NAME.search(k)}
 
 
 def clean_path(root: Path, relative: str) -> str:
@@ -55,6 +65,7 @@ def make_basic_tools(workspace: Path) -> list[Tool]:
             done = subprocess.run(
                 command,
                 shell=True,
+                env=safe_env(),
                 cwd=workspace.resolve(),
                 capture_output=True,
                 text=True,

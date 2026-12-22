@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import platform
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
 from harness.events.log import EventLog
 from harness.gateway.base import Message, ModelClient
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
+from harness.loop.execute import Approver, execute_call
 from harness.loop.stop import REPEAT_HINT, RepeatTracker, call_failed
+from harness.policy.engine import Policy
 from harness.tools.registry import ToolRegistry
 
 SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder.
@@ -81,9 +81,10 @@ def run_agent(
     log: EventLog,
     max_steps: int = 12,
     max_total_tokens: int = 60_000,
-    approve: Callable[[str, dict[str, Any]], bool] | None = None,
+    approve: Approver | None = None,
     completion_gate: bool = True,
     max_repeats: int = 3,
+    policy: Policy | None = None,
 ) -> AgentResult:
     messages = [
         Message(role="system", content=build_system_prompt(registry.names())),
@@ -155,23 +156,14 @@ def run_agent(
 
         for call in msg.tool_calls:
             tool = registry.get(call.name)
-            approved: bool | None = True
-            error = registry.validate(call.name, call.arguments)
-            if error:
-                approved = None  # never ask the user about a malformed call
-                result = error
-            else:
-                if tool is not None and tool.risk == "exec" and approve is not None:
-                    approved = approve(call.name, call.arguments)
-                if approved:
-                    result = registry.run(call.name, call.arguments)
-                    if call.name == "run_command":
-                        last_command_result = result
-                    if tool is not None and tool.risk == "write" and not result.startswith("ERROR"):
-                        files_changed = True
-                        repeats.reset()
-                else:
-                    result = "The user denied this action. Do not retry it; choose another approach."
+            outcome = execute_call(call, registry, policy, approve)
+            result, approved = outcome.result, outcome.approved
+            if approved:
+                if call.name == "run_command":
+                    last_command_result = result
+                if tool is not None and tool.risk == "write" and not result.startswith("ERROR"):
+                    files_changed = True
+                    repeats.reset()
             failed = approved is False or call_failed(result)
             if failed and tool is not None and tool.risk == "write":
                 write_failed = True
@@ -185,6 +177,7 @@ def run_agent(
                 tool=call.name,
                 arguments=call.arguments,
                 approved=approved,
+                rule=outcome.rule,
                 result=result[:2000],
             )
             messages.append(Message(role="tool", content=result, tool_call_id=call.id))
