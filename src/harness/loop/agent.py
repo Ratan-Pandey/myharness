@@ -9,11 +9,13 @@ from typing import Any
 from harness.events.log import EventLog
 from harness.gateway.base import Message, ModelClient
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
+from harness.loop.stop import REPEAT_HINT, RepeatTracker, call_failed
 from harness.tools.registry import ToolRegistry
 
-SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder (the workspace).
+SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder.
 Rules:
-- Use the tools to do the work. Paths are relative to the workspace.
+- Use the tools to do the work.
+- File paths are relative to the project folder, for example src/app.py. Do not put the project folder's name in front of a path.
 - Call tools through the tool-calling mechanism, never by writing JSON in your reply, and use the exact argument names from the tool definitions.
 - Look at existing files before changing them.
 - After writing code, run it with run_command to check that it works. If it fails, read the error and fix it.
@@ -36,10 +38,6 @@ def looks_failed(result: str) -> bool:
     return bool(re.search(r"Traceback \(most recent call last\)|\berror\b", body, re.IGNORECASE))
 
 
-EXPLORE_RULES = """
-- Explore with list_files and search, and read with view_file. Do not use shell commands to list or read files.
-- Change existing files with edit_file. Use write_file only for new files."""
-
 NOT_APPLIED_NUDGE = (
     "You showed code in your reply but no file has been changed. If the task needs a change, "
     "apply it with a tool and then run the tests or the program. If it does not, say why."
@@ -47,14 +45,25 @@ NOT_APPLIED_NUDGE = (
 
 
 def build_system_prompt(tool_names: set[str]) -> str:
+    """Add advice only about tools that are actually offered."""
     prompt = SYSTEM_PROMPT.format(os_name=platform.system())
-    return prompt + EXPLORE_RULES if "edit_file" in tool_names else prompt
+    explore = [name for name in ("list_files", "search", "view_file") if name in tool_names]
+    if explore:
+        prompt += (
+            f"\n- Explore and read with {', '.join(explore)}. "
+            "Do not use shell commands to list or read files."
+        )
+    if "edit_file" in tool_names:
+        prompt += "\n- Change existing files with edit_file."
+        if "write_file" in tool_names:
+            prompt += " Use write_file only for new files."
+    return prompt
 
 
 @dataclass
 class AgentResult:
     final_text: str
-    stopped: str  # "done", "step_limit" or "token_limit"
+    stopped: str  # "done", "step_limit", "token_limit" or "repeated_error"
     steps: int
     prompt_tokens: int
     completion_tokens: int
@@ -69,18 +78,21 @@ def run_agent(
     max_total_tokens: int = 60_000,
     approve: Callable[[str, dict[str, Any]], bool] | None = None,
     completion_gate: bool = True,
+    max_repeats: int = 3,
 ) -> AgentResult:
     messages = [
         Message(role="system", content=build_system_prompt(registry.names())),
         Message(role="user", content=task),
     ]
-    log.emit("task", task=task, model=client.name)
+    log.emit("task", task=task, model=client.name, tools=sorted(registry.names()))
     prompt_total = 0
     completion_total = 0
     last_command_result: str | None = None
     nudges = 0
     files_changed = False
     asked_to_apply = False
+    repeats = RepeatTracker(max_repeats)
+    stuck = False
 
     for step in range(1, max_steps + 1):
         resp = client.chat(messages, tools=registry.schemas())
@@ -148,8 +160,14 @@ def run_agent(
                         last_command_result = result
                     if tool is not None and tool.risk == "write" and not result.startswith("ERROR"):
                         files_changed = True
+                        repeats.reset()
                 else:
                     result = "The user denied this action. Do not retry it; choose another approach."
+            failed = approved is False or call_failed(result)
+            seen = repeats.record(call.name, call.arguments, failed)
+            if seen > 1:
+                result += REPEAT_HINT
+                stuck = stuck or seen >= max_repeats
             log.emit(
                 "tool_result",
                 step=step,
@@ -159,6 +177,10 @@ def run_agent(
                 result=result[:2000],
             )
             messages.append(Message(role="tool", content=result, tool_call_id=call.id))
+
+        if stuck:
+            log.emit("stop", reason="repeated_error", steps=step)
+            return AgentResult("", "repeated_error", step, prompt_total, completion_total)
 
         if prompt_total + completion_total >= max_total_tokens:
             log.emit("stop", reason="token_limit", steps=step)

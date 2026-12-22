@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from harness.tools.basic import make_basic_tools, resolve_in_workspace
+from harness.tools.basic import clean_path, make_basic_tools, resolve_in_workspace
 from harness.tools.registry import Tool
 
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
@@ -17,7 +17,9 @@ VIEW_LINES = 100
 
 def _walk(root: Path) -> Iterator[Path]:
     for path in sorted(root.rglob("*")):
-        if path.is_file() and not SKIP_DIRS.intersection(path.relative_to(root).parts):
+        if not path.is_file() or SKIP_DIRS.intersection(path.relative_to(root).parts):
+            continue
+        if path.resolve().is_relative_to(root):  # skip links that point outside the project
             yield path
 
 
@@ -36,29 +38,42 @@ def _syntax_error(path: str, content: str) -> str | None:
 def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
     root = workspace.resolve()
 
-    def list_files() -> str:
-        names = [p.relative_to(root).as_posix() for p in _walk(root)]
+    def files_under(path: str | None) -> list[Path] | None:
+        """Project files at or below path. None means the path does not exist."""
+        target = resolve_in_workspace(root, path or ".")
+        if not target.exists():
+            return None
+        return [p for p in _walk(root) if p.resolve().is_relative_to(target)]
+
+    def list_files(path: str = "") -> str:
+        found = files_under(path)
+        if found is None:
+            return f"ERROR: path '{path}' does not exist. Call list_files without a path to see all files."
+        names = [p.relative_to(root).as_posix() for p in found]
         if not names:
-            return "(the workspace is empty)"
+            return "(no files here)"
         more = f"\n...and {len(names) - MAX_FILES} more files" if len(names) > MAX_FILES else ""
         return "\n".join(names[:MAX_FILES]) + more
 
-    def search(pattern: str) -> str:
+    def search(pattern: str, path: str = "") -> str:
+        found = files_under(path)
+        if found is None:
+            return f"ERROR: path '{path}' does not exist. Search without a path to look everywhere."
         try:
             regex = re.compile(pattern, re.IGNORECASE)
         except re.error:
             regex = re.compile(re.escape(pattern), re.IGNORECASE)
         matches: list[str] = []
-        for path in _walk(root):
+        for file in found:
             try:
-                text = path.read_text(encoding="utf-8")
+                text = file.read_text(encoding="utf-8")
             except (UnicodeDecodeError, OSError):
                 continue
             for number, line in enumerate(text.splitlines(), 1):
                 if regex.search(line):
                     if len(matches) == MAX_MATCHES:
                         return "\n".join(matches) + "\n...more than 50 matches. Use a narrower pattern."
-                    matches.append(f"{path.relative_to(root).as_posix()}:{number}: {line.strip()[:160]}")
+                    matches.append(f"{file.relative_to(root).as_posix()}:{number}: {line.strip()[:160]}")
         return "\n".join(matches) or f"no matches for {pattern!r}"
 
     def view_file(path: str, start_line: int = 1) -> str:
@@ -87,7 +102,7 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
         if problem:
             return f"ERROR: edit rejected, the file is unchanged. It would cause a syntax error at {problem}"
         p.write_text(updated, encoding="utf-8", newline="\n")
-        return f"edited {path}"
+        return f"edited {clean_path(root, path)}"
 
     def write_file(path: str, content: str) -> str:
         p = resolve_in_workspace(root, path)
@@ -96,7 +111,7 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
             return f"ERROR: file not written. It has a syntax error at {problem}. Send plain code, not a diff."
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8", newline="\n")
-        return f"wrote {len(content)} characters to {path}"
+        return f"wrote {len(content)} characters to {clean_path(root, path)}"
 
     def tool(name, description, props, required, risk, handler) -> Tool:
         parameters = {"type": "object", "properties": props, "required": required}
@@ -105,9 +120,11 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
     text = {"type": "string"}
     run_command = next(t for t in make_basic_tools(root) if t.name == "run_command")
     return [
-        tool("list_files", "List every file in the workspace.", {}, [], "read", list_files),
-        tool("search", "Search all files for a regular expression. Returns path:line: text.",
-             {"pattern": text}, ["pattern"], "read", search),
+        tool("list_files", "List the project files. Optional path limits it to one folder.",
+             {"path": text}, [], "read", list_files),
+        tool("search", "Search files for a regular expression. Returns path:line: text. "
+             "Optional path limits it to one file or folder.",
+             {"pattern": text, "path": text}, ["pattern"], "read", search),
         tool("view_file", "Show up to 100 numbered lines of a file, starting at start_line.",
              {"path": text, "start_line": {"type": "integer"}}, ["path"], "read", view_file),
         tool("edit_file", "Replace old_text (must match exactly once) with new_text in an existing file.",

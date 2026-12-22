@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from harness.tools.registry import Tool
 
@@ -10,8 +10,17 @@ MAX_OUTPUT_CHARS = 4_000
 COMMAND_TIMEOUT_S = 60
 
 
+def clean_path(root: Path, relative: str) -> str:
+    """Drop a leading 'workspace/' that some models invent, unless that folder really exists."""
+    parts = PurePosixPath(relative.replace("\\", "/")).parts
+    if parts and parts[0] == "workspace" and not (root / "workspace").exists():
+        return PurePosixPath(*parts[1:]).as_posix()
+    return relative
+
+
 def resolve_in_workspace(workspace: Path, relative: str) -> Path:
     root = workspace.resolve()
+    relative = clean_path(root, relative)
     path = (root / relative).resolve()
     if not path.is_relative_to(root):
         raise ValueError(f"path '{relative}' is outside the workspace")
@@ -62,7 +71,7 @@ def make_basic_tools(workspace: Path) -> list[Tool]:
     return [
         Tool(
             name="read_file",
-            description="Read a text file in the workspace. Path is relative to the workspace.",
+            description="Read a text file. The path is relative to the project folder.",
             parameters={
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
@@ -73,7 +82,7 @@ def make_basic_tools(workspace: Path) -> list[Tool]:
         ),
         Tool(
             name="write_file",
-            description="Create or overwrite a file in the workspace with the given full content.",
+            description="Create or overwrite a file with the given full content.",
             parameters={
                 "type": "object",
                 "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -84,7 +93,7 @@ def make_basic_tools(workspace: Path) -> list[Tool]:
         ),
         Tool(
             name="run_command",
-            description="Run a shell command in the workspace and return its exit code and output.",
+            description="Run a shell command in the project folder and return its exit code and output.",
             parameters={
                 "type": "object",
                 "properties": {"command": {"type": "string"}},

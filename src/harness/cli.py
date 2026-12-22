@@ -90,6 +90,8 @@ def agent(
     no_gate: bool = False,
     tools: str = "v2",
     no_lint: bool = False,
+    drop: str = "",
+    max_repeats: int = 3,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
@@ -107,7 +109,11 @@ def agent(
     if tools not in ("basic", "v2"):
         _fail(ValueError("--tools must be 'basic' or 'v2'"))
     toolset = make_basic_tools(root) if tools == "basic" else make_v2_tools(root, lint=not no_lint)
-    registry = ToolRegistry(toolset)
+    dropped = {name.strip() for name in drop.split(",") if name.strip()}
+    unknown = dropped - {t.name for t in toolset}
+    if unknown:
+        _fail(ValueError(f"--drop has unknown tool names: {', '.join(sorted(unknown))}"))
+    registry = ToolRegistry([t for t in toolset if t.name not in dropped])
 
     def show(event: dict) -> None:
         kind = event["type"]
@@ -133,7 +139,7 @@ def agent(
     log = EventLog(log_path, echo=show)
     typer.echo(f"workspace: {root.resolve()}  log: {log_path}")
     try:
-                result = run_agent(
+        result = run_agent(
             client,
             task,
             registry,
@@ -141,6 +147,7 @@ def agent(
             max_steps=max_steps,
             approve=approve,
             completion_gate=not no_gate,
+            max_repeats=max_repeats,
         )
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
