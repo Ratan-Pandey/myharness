@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -12,6 +14,34 @@ from harness.gateway.base import Message, ModelResponse, ToolCall, Usage, check_
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
 
 RETRY_STATUS = {429, 500, 502, 503}
+MAX_WAIT_S = 65.0
+MAX_BAD_TOOL_CALLS = 2
+
+
+def _retry_delay(r: httpx.Response, attempt: int) -> float:
+    """Seconds to wait before retrying, using the server's own hint when it gives one."""
+    header = r.headers.get("retry-after")
+    if header:
+        try:
+            return float(header) + 1
+        except ValueError:
+            pass
+    millis = re.search(r"try again in ([\d.]+)ms", r.text)
+    if millis:
+        return float(millis[1]) / 1000 + 1
+    seconds = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", r.text)
+    if seconds:
+        return int(seconds[1] or 0) * 60 + float(seconds[2]) + 1
+    return min(2**attempt, 20)
+
+
+def _is_tool_use_failed(r: httpx.Response) -> bool:
+    return r.status_code == 400 and "tool_use_failed" in r.text
+
+
+def _notify(message: str) -> None:
+    sys.stderr.write(message + "\n")
+    sys.stderr.flush()
 
 
 def _to_wire(m: Message) -> dict[str, Any]:
@@ -73,7 +103,7 @@ class OpenAICompatClient:
         base_url: str,
         api_key_env: str,
         http: httpx.Client | None = None,
-        max_retries: int = 3,
+        max_retries: int = 6,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.name = model
@@ -103,15 +133,24 @@ class OpenAICompatClient:
         if max_tokens:
             payload["max_tokens"] = max_tokens
         headers = {"Authorization": f"Bearer {key}"}
-        start = time.perf_counter()
+        bad_tool_calls = 0
         for attempt in range(self._max_retries + 1):
+            start = time.perf_counter()  # latency covers this attempt only, not waiting
             r = self._http.post(self._url, json=payload, headers=headers)
-            if r.status_code in RETRY_STATUS and attempt < self._max_retries:
-                self._sleep(min(2**attempt, 20))
-                continue
+            can_retry = attempt < self._max_retries
+            if r.status_code in RETRY_STATUS and can_retry:
+                delay = _retry_delay(r, attempt)
+                if delay <= MAX_WAIT_S:
+                    _notify(f"server busy or rate limited (HTTP {r.status_code}), waiting {delay:.0f}s")
+                    self._sleep(delay)
+                    continue
             recovered = _recover_failed_tool_call(r, tool_names, start)
             if recovered:
                 return recovered
+            if _is_tool_use_failed(r) and can_retry and bad_tool_calls < MAX_BAD_TOOL_CALLS:
+                bad_tool_calls += 1
+                _notify("the model wrote a malformed tool call, asking again")
+                continue
             check_response(r)
             break
         data = r.json()

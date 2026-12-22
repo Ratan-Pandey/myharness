@@ -209,4 +209,22 @@ def test_gate_can_be_switched_off(tmp_path):
     log = EventLog(tmp_path / "logs" / "s.jsonl")
     result = run_agent(client, "t", reg, log, completion_gate=False)
     assert result.steps == 2 and result.final_text == "Done."
-    assert not any(e["type"] == "nudge" for e in read_events(tmp_path))    
+    assert not any(e["type"] == "nudge" for e in read_events(tmp_path))  
+
+
+
+def test_code_shown_but_not_applied_gets_one_reminder(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    shown = "Here is the fix:\n```\nx = 1\n```"
+    script = [
+        reply(content=shown),
+        reply(calls=[call("write_file", path="x.py", content="x = 1\n")]),
+        reply(content="Applied:\n```\nx = 1\n```"),
+    ]
+    client = FakeClient(script)
+    reg = ToolRegistry(make_basic_tools(work))
+    log = EventLog(tmp_path / "logs" / "s.jsonl")
+    result = run_agent(client, "fix it", reg, log)
+    assert result.steps == 3 and (work / "x.py").is_file()
+    assert sum(e["type"] == "nudge" for e in read_events(tmp_path)) == 1      

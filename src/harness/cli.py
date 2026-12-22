@@ -88,6 +88,8 @@ def agent(
     max_steps: int = 12,
     auto_approve: bool = False,
     no_gate: bool = False,
+    tools: str = "v2",
+    no_lint: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
@@ -96,12 +98,16 @@ def agent(
     from harness.gateway.factory import make_client
     from harness.loop.agent import run_agent
     from harness.tools.basic import make_basic_tools
+    from harness.tools.files import make_v2_tools
     from harness.tools.registry import ToolRegistry
 
     root = Path(workspace)
     root.mkdir(parents=True, exist_ok=True)
     client, _ = make_client(model, base_url, key_env)
-    registry = ToolRegistry(make_basic_tools(root))
+    if tools not in ("basic", "v2"):
+        _fail(ValueError("--tools must be 'basic' or 'v2'"))
+    toolset = make_basic_tools(root) if tools == "basic" else make_v2_tools(root, lint=not no_lint)
+    registry = ToolRegistry(toolset)
 
     def show(event: dict) -> None:
         kind = event["type"]
@@ -113,7 +119,8 @@ def agent(
         elif kind == "tool_result":
             typer.echo(f"[step {event['step']}] <- {event['result'][:200]!r}")
         elif kind == "nudge":
-            typer.echo(f"[step {event['step']}] harness: last command looked like a failure, asking the agent to fix it")
+            why = event.get("reason", "last command looked like a failure")
+            typer.echo(f"[step {event['step']}] harness: {why}, asking the agent to fix it")
         elif kind == "stop":
             typer.echo(f"stopped: {event['reason']} after {event['steps']} steps")
 

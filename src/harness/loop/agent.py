@@ -36,6 +36,21 @@ def looks_failed(result: str) -> bool:
     return bool(re.search(r"Traceback \(most recent call last\)|\berror\b", body, re.IGNORECASE))
 
 
+EXPLORE_RULES = """
+- Explore with list_files and search, and read with view_file. Do not use shell commands to list or read files.
+- Change existing files with edit_file. Use write_file only for new files."""
+
+NOT_APPLIED_NUDGE = (
+    "You showed code in your reply but no file has been changed. If the task needs a change, "
+    "apply it with a tool and then run the tests or the program. If it does not, say why."
+)
+
+
+def build_system_prompt(tool_names: set[str]) -> str:
+    prompt = SYSTEM_PROMPT.format(os_name=platform.system())
+    return prompt + EXPLORE_RULES if "edit_file" in tool_names else prompt
+
+
 @dataclass
 class AgentResult:
     final_text: str
@@ -56,7 +71,7 @@ def run_agent(
     completion_gate: bool = True,
 ) -> AgentResult:
     messages = [
-        Message(role="system", content=SYSTEM_PROMPT.format(os_name=platform.system())),
+        Message(role="system", content=build_system_prompt(registry.names())),
         Message(role="user", content=task),
     ]
     log.emit("task", task=task, model=client.name)
@@ -64,6 +79,8 @@ def run_agent(
     completion_total = 0
     last_command_result: str | None = None
     nudges = 0
+    files_changed = False
+    asked_to_apply = False
 
     for step in range(1, max_steps + 1):
         resp = client.chat(messages, tools=registry.schemas())
@@ -87,7 +104,13 @@ def run_agent(
         messages.append(msg)
 
         if not msg.tool_calls:
-            if (completion_gate
+            if completion_gate and not files_changed and not asked_to_apply and "```" in msg.content:
+                asked_to_apply = True
+                log.emit("nudge", step=step, count=1, reason="code_not_applied")
+                messages.append(Message(role="user", content=NOT_APPLIED_NUDGE))
+                continue
+            if (
+                completion_gate
                 and last_command_result is not None
                 and nudges < MAX_NUDGES
                 and looks_failed(last_command_result)
@@ -123,6 +146,8 @@ def run_agent(
                     result = registry.run(call.name, call.arguments)
                     if call.name == "run_command":
                         last_command_result = result
+                    if tool is not None and tool.risk == "write" and not result.startswith("ERROR"):
+                        files_changed = True
                 else:
                     result = "The user denied this action. Do not retry it; choose another approach."
             log.emit(

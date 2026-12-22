@@ -151,3 +151,39 @@ def test_unrecoverable_tool_use_failed_still_raises(monkeypatch):
     client = make_client(lambda request: httpx.Response(400, json=body))
     with pytest.raises(ModelAPIError):
         client.chat([Message(role="user", content="add")], tools=[ADD_TOOL])
+
+
+
+
+def test_waits_as_long_as_the_server_asks(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    waits = []
+    replies = [
+        httpx.Response(429, json={"error": {"message": "Please try again in 4.5s."}}),
+        httpx.Response(429, headers={"retry-after": "7"}, json={}),
+        httpx.Response(200, json=OK_BODY),
+    ]
+    http = httpx.Client(transport=httpx.MockTransport(lambda request: replies.pop(0)))
+    client = OpenAICompatClient("m", "https://example.test/v1", "TEST_KEY", http=http, sleep=waits.append)
+    client.chat([Message(role="user", content="hi")])
+    assert waits == [5.5, 8.0]
+
+
+def test_does_not_wait_for_a_very_long_limit(monkeypatch):
+    from harness.gateway.base import ModelAPIError
+
+    monkeypatch.setenv("TEST_KEY", "secret")
+    body = {"error": {"message": "Please try again in 30m0s."}}
+    client = make_client(lambda request: httpx.Response(429, json=body))
+    with pytest.raises(ModelAPIError, match="429"):
+        client.chat([Message(role="user", content="hi")])
+
+
+def test_asks_again_after_a_malformed_tool_call(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    bad = {"error": {"code": "tool_use_failed", "failed_generation": '{"name": "add", "arguments": {"a":""}'}}
+    replies = [httpx.Response(400, json=bad), httpx.Response(200, json=OK_BODY)]
+    client = make_client(lambda request: replies.pop(0))
+    resp = client.chat([Message(role="user", content="add")], tools=[ADD_TOOL])
+    assert resp.message.tool_calls[0].name == "add"
+    assert replies == []
