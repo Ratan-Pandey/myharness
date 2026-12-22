@@ -15,7 +15,7 @@ from harness.tools.registry import ToolRegistry
 SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder.
 Rules:
 - Use the tools to do the work.
-- File paths are relative to the project folder, for example src/app.py. Do not put the project folder's name in front of a path.
+- File paths are relative to the project folder. Use paths exactly as the tools report them; never guess a path.
 - Call tools through the tool-calling mechanism, never by writing JSON in your reply, and use the exact argument names from the tool definitions.
 - Look at existing files before changing them.
 - After writing code, run it with run_command to check that it works. If it fails, read the error and fix it.
@@ -41,6 +41,11 @@ def looks_failed(result: str) -> bool:
 NOT_APPLIED_NUDGE = (
     "You showed code in your reply but no file has been changed. If the task needs a change, "
     "apply it with a tool and then run the tests or the program. If it does not, say why."
+)
+
+EDIT_FAILED_NUDGE = (
+    "No file has been changed: your edit failed. A passing test run does not mean your change was "
+    "applied. Read the error, look at the real file and apply the change, or say what blocks you."
 )
 
 
@@ -91,6 +96,7 @@ def run_agent(
     nudges = 0
     files_changed = False
     asked_to_apply = False
+    write_failed = False
     repeats = RepeatTracker(max_repeats)
     stuck = False
 
@@ -116,10 +122,13 @@ def run_agent(
         messages.append(msg)
 
         if not msg.tool_calls:
-            if completion_gate and not files_changed and not asked_to_apply and "```" in msg.content:
+            unapplied = write_failed or "```" in msg.content
+            if completion_gate and not files_changed and not asked_to_apply and unapplied:
                 asked_to_apply = True
-                log.emit("nudge", step=step, count=1, reason="code_not_applied")
-                messages.append(Message(role="user", content=NOT_APPLIED_NUDGE))
+                reason = "edit_failed" if write_failed else "code_not_applied"
+                log.emit("nudge", step=step, count=1, reason=reason)
+                nudge = EDIT_FAILED_NUDGE if write_failed else NOT_APPLIED_NUDGE
+                messages.append(Message(role="user", content=nudge))
                 continue
             if (
                 completion_gate
@@ -164,6 +173,8 @@ def run_agent(
                 else:
                     result = "The user denied this action. Do not retry it; choose another approach."
             failed = approved is False or call_failed(result)
+            if failed and tool is not None and tool.risk == "write":
+                write_failed = True
             seen = repeats.record(call.name, call.arguments, failed)
             if seen > 1:
                 result += REPEAT_HINT

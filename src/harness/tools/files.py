@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from harness.tools.basic import clean_path, make_basic_tools, resolve_in_workspace
 from harness.tools.registry import Tool
@@ -35,8 +35,21 @@ def _syntax_error(path: str, content: str) -> str | None:
     return None
 
 
-def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
+def make_v2_tools(workspace: Path, lint: bool = True, hints: bool = True) -> list[Tool]:
     root = workspace.resolve()
+
+    def not_found(kind: str, path: str) -> str:
+        """Say what is missing and, if hints are on, which real files the model may have meant."""
+        message = f"ERROR: {kind} '{path}' does not exist."
+        names = [p.relative_to(root).as_posix() for p in _walk(root)] if hints else []
+        if not names:
+            return f"{message} Use list_files to see the real file names."
+        wanted = PurePosixPath(path.replace("\\", "/")).name
+        same = [n for n in names if PurePosixPath(n).name == wanted]
+        if same:
+            return f"{message} Did you mean: {', '.join(same[:5])}?"
+        more = ", ..." if len(names) > 20 else ""
+        return f"{message} Files in the project: {', '.join(names[:20])}{more}"
 
     def files_under(path: str | None) -> list[Path] | None:
         """Project files at or below path. None means the path does not exist."""
@@ -48,7 +61,7 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
     def list_files(path: str = "") -> str:
         found = files_under(path)
         if found is None:
-            return f"ERROR: path '{path}' does not exist. Call list_files without a path to see all files."
+            return not_found("path", path)
         names = [p.relative_to(root).as_posix() for p in found]
         if not names:
             return "(no files here)"
@@ -58,7 +71,7 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
     def search(pattern: str, path: str = "") -> str:
         found = files_under(path)
         if found is None:
-            return f"ERROR: path '{path}' does not exist. Search without a path to look everywhere."
+            return not_found("path", path)
         try:
             regex = re.compile(pattern, re.IGNORECASE)
         except re.error:
@@ -79,7 +92,7 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
     def view_file(path: str, start_line: int = 1) -> str:
         p = resolve_in_workspace(root, path)
         if not p.is_file():
-            return f"ERROR: file '{path}' does not exist. Use list_files to see the real file names."
+            return not_found("file", path)
         lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
         start = max(int(start_line), 1)
         window = lines[start - 1 : start - 1 + VIEW_LINES]
@@ -90,7 +103,7 @@ def make_v2_tools(workspace: Path, lint: bool = True) -> list[Tool]:
     def edit_file(path: str, old_text: str, new_text: str) -> str:
         p = resolve_in_workspace(root, path)
         if not p.is_file():
-            return f"ERROR: file '{path}' does not exist. Use list_files to see the real file names."
+            return not_found("file", path)
         content = p.read_text(encoding="utf-8")
         count = content.count(old_text) if old_text else 0
         if count == 0:

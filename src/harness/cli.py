@@ -92,6 +92,7 @@ def agent(
     no_lint: bool = False,
     drop: str = "",
     max_repeats: int = 3,
+    no_hints: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
@@ -108,7 +109,10 @@ def agent(
     client, _ = make_client(model, base_url, key_env)
     if tools not in ("basic", "v2"):
         _fail(ValueError("--tools must be 'basic' or 'v2'"))
-    toolset = make_basic_tools(root) if tools == "basic" else make_v2_tools(root, lint=not no_lint)
+    if tools == "basic":
+        toolset = make_basic_tools(root)
+    else:
+        toolset = make_v2_tools(root, lint=not no_lint, hints=not no_hints)
     dropped = {name.strip() for name in drop.split(",") if name.strip()}
     unknown = dropped - {t.name for t in toolset}
     if unknown:
