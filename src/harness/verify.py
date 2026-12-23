@@ -81,17 +81,25 @@ def run_checks(workspace: Path, runner: Runner, extra_command: str = "") -> Repo
     return Report("checks_passed" if proven else "unverified", checks)
 
 
-def verdict(report: Report, changed: list[str] | None) -> str:
-    """Passing checks on untouched files say nothing about the task."""
+def verdict(report: Report, changed: list[str] | None, flags: list[str] | None = None) -> str:
+    """Weakened tests beat everything. Passing checks on untouched files prove nothing."""
+    if flags:
+        return "tests_changed"
     if report.status == "checks_passed" and changed == []:
         return "unverified"
     return report.status
 
 
-def write_proof(path: Path, report: Report, changed: list[str] | None, **facts: object) -> str:
-    result = verdict(report, changed)
+def write_proof(
+    path: Path,
+    report: Report,
+    changed: list[str] | None,
+    flags: list[str] | None = None,
+    **facts: object,
+) -> str:
+    result = verdict(report, changed, flags)
     record = {
-        "verdict": result, **facts, "files_changed": changed,
+        "verdict": result, **facts, "files_changed": changed, "test_flags": flags,
         "checks": [asdict(c) for c in report.checks],
     }
     path.parent.mkdir(parents=True, exist_ok=True)

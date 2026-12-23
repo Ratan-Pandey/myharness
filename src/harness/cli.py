@@ -102,6 +102,7 @@ def agent(
     no_verify: bool = False,
     max_fixes: int = 3,
     check: str = "",
+    allow_test_changes: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -112,6 +113,7 @@ def agent(
     from harness.gateway.factory import make_client
     from harness.loop.agent import run_agent
     from harness.policy.engine import DEFAULT_RULES, Policy
+    from harness.protect import snapshot, test_counts, violations
     from harness.tools.basic import make_basic_tools
     from harness.tools.diff import Change, visible
     from harness.tools.docker_runner import check_docker, docker_run_command
@@ -220,6 +222,12 @@ def agent(
     if not no_verify and "run_command" not in registry.names():
         _fail(ValueError("verification needs run_command; add --no-verify to drop it"))
     try:
+        # What the tests looked like, and said, before the agent touched anything.
+        before, baseline = {}, None
+        if not no_verify:
+            before = snapshot(root)
+            baseline = verify()
+            typer.echo(f"tests before the task: {test_counts(baseline) or 'none ran'}")
         start = checkpoints.save("start of task") if checkpoints else None
         result = run_agent(
             client,
@@ -241,12 +249,19 @@ def agent(
             report = result.report or verify()
             changed = checkpoints.changed_since(start) if checkpoints else None
             proof = log_path.parent.parent / "proofs" / f"{log_path.stem}.json"
+            flags = violations(before, snapshot(root), baseline, report)
+            if allow_test_changes:
+                flags = []
             final = write_proof(
-                proof, report, changed, task=task, model=client.name, stopped=result.stopped,
+                proof, report, changed, flags, tests_before=test_counts(baseline), task=task, model=client.name, stopped=result.stopped,
                 steps=result.steps, tokens_in=result.prompt_tokens,
                 tokens_out=result.completion_tokens, model_said=result.final_text,
             )
+            for flag in flags:
+                typer.secho(f"  TEST WARNING: {visible(flag)}", fg="red")
             typer.echo(f"VERDICT: {final}  proof: {proof}")
+            if flags and start:
+                typer.echo(f"To go back: harness undo {start} --workspace {workspace}")
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
     typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")
