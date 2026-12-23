@@ -1,3 +1,5 @@
+import pytest
+
 from harness.protect import snapshot, violations
 from harness.verify import Check, Report, verdict
 
@@ -42,6 +44,17 @@ def test_edited_deleted_and_new_settings_are_flagged(tmp_path):
     assert "deleted: tests/test_app.py" in found
     assert "added settings: conftest.py" in found
     assert "added settings: pyproject.toml [tool.pytest]" in found
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "sub/Pytest.ini", "tox.ini"],
+)
+def test_a_new_pytest_config_file_is_flagged(tmp_path, name):
+    root = project(tmp_path)
+    before = snapshot(root)
+    put(root, name, "[pytest]\n")
+    assert flags(before, root) == [f"added settings: {name}"]
 
 
 def test_fewer_or_skipped_tests_are_flagged_without_file_changes(tmp_path):

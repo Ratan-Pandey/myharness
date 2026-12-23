@@ -11,7 +11,15 @@ from pathlib import Path
 from harness.verify import IGNORED_DIRS, Report
 
 # Files that decide which tests run and what they expect.
-CONFIG_NAMES = {"conftest.py", "pytest.ini", "tox.ini", "setup.cfg"}
+CONFIG_NAMES = {
+    "conftest.py",
+    "pytest.toml",
+    ".pytest.toml",
+    "pytest.ini",
+    ".pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+}
 
 
 def _is_protected(relative: str) -> bool:
@@ -71,7 +79,7 @@ def violations(
             flags.append(f"changed: {name}")
     for name in sorted(set(after) - set(before)):
         # A new test is welcome. New settings can switch existing tests off.
-        if name.rsplit("/", 1)[-1] in CONFIG_NAMES or name.startswith("pyproject"):
+        if name.rsplit("/", 1)[-1].lower() in CONFIG_NAMES or name.startswith("pyproject"):
             flags.append(f"added settings: {name}")
 
     old, new = test_counts(baseline), test_counts(final)
