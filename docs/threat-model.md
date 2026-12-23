@@ -1,4 +1,4 @@
-# Threat model (Phase 4, without Docker)
+# Threat model (Phase 4)
 
 ## What is protected
 Files outside the project folder, secrets (API keys, key files), the tests, and the user's work.
@@ -16,6 +16,9 @@ file, a filename or command output. Project code that the agent runs is untruste
 | API keys removed from the command environment, secrets removed from output | tools/basic.py, redact.py |
 | Time and output limits, process tree killed | tools/process.py |
 | Checkpoint before every change or command | checkpoints.py |
+| Commands run in a container: no network, not root, read-only system, 1 GB memory, 256 processes | tools/docker_runner.py |
+
+The container is the default. `--sandbox host` switches it off.
 
 ## Security cases (PROJECT.md section 10)
 | Case | Outcome |
@@ -31,11 +34,13 @@ file, a filename or command output. Project code that the agent runs is untruste
 | 9 Malicious skill script | Not tested: no skills yet (Phase 10) |
 | 10 Approval fatigue | Denied actions never reach the prompt |
 | 11 Tests and rules | Editing tests needs approval, the active rules file cannot be written |
-| 12 Resource abuse | Loops and huge output stopped. Fork bombs and memory use are NOT limited |
+| 12 Resource abuse | Loops and output stopped. In the container, processes and memory are limited. Disk use is NOT |
 
-## Known gaps (there is no sandbox)
-- An approved command or script can read, change or delete anything your account can,
-  including the checkpoint store, and can use the network.
+## Known gaps
+- In the container, an approved command can still change or delete anything in the project
+  folder, including tests.
+- A container shares the kernel of the WSL virtual machine. It is not a separate machine.
+- With --sandbox host, commands have the full access of your account and the network.
 - Command patterns can be bypassed with another spelling or a script file.
 - Redaction misses unknown formats and encoded text.
 - The --auto-approve flag approves every ask rule, including the test protection.

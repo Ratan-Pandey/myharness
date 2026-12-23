@@ -50,9 +50,9 @@ EDIT_FAILED_NUDGE = (
 )
 
 
-def build_system_prompt(tool_names: set[str]) -> str:
+def build_system_prompt(tool_names: set[str], shell_os: str | None = None) -> str:
     """Add advice only about tools that are actually offered."""
-    prompt = SYSTEM_PROMPT.format(os_name=platform.system())
+    prompt = SYSTEM_PROMPT.format(os_name=shell_os or platform.system())
     explore = [name for name in ("list_files", "search", "view_file") if name in tool_names]
     if explore:
         prompt += (
@@ -87,9 +87,10 @@ def run_agent(
     max_repeats: int = 3,
     policy: Policy | None = None,
     checkpoints: Checkpoints | None = None,
+    shell_os: str | None = None,
 ) -> AgentResult:
     messages = [
-        Message(role="system", content=build_system_prompt(registry.names())),
+        Message(role="system", content=build_system_prompt(registry.names(), shell_os)),
         Message(role="user", content=task),
     ]
     log.emit("task", task=task, model=client.name, tools=sorted(registry.names()))

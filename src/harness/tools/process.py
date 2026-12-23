@@ -26,13 +26,13 @@ def _kill_tree(process: subprocess.Popen) -> None:
 
 
 def run_limited(
-    command: str, cwd: Path, env: dict[str, str], timeout_s: float, keep_chars: int
+    command: str | list[str], cwd: Path, env: dict[str, str], timeout_s: float, keep_chars: int
 ) -> tuple[int | None, str, str]:
     """Return (exit code, output, problem). The exit code is None if the command was killed."""
     half = keep_chars // 2
     with tempfile.TemporaryFile() as out:
         process = subprocess.Popen(
-            command, shell=True, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+            command, shell=isinstance(command, str), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
             stdout=out, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
         )
         problem = ""

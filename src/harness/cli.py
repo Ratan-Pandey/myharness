@@ -98,8 +98,10 @@ def agent(
     ask_writes: bool = False,
     no_checkpoints: bool = False,
     no_redact: bool = False,
+    sandbox: str = "docker",
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
+    from dataclasses import replace
     from pathlib import Path
 
     from harness.checkpoints import CheckpointError, Checkpoints
@@ -109,6 +111,7 @@ def agent(
     from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.tools.basic import make_basic_tools
     from harness.tools.diff import Change, visible
+    from harness.tools.docker_runner import check_docker, docker_run_command
     from harness.tools.files import make_v2_tools
     from harness.tools.registry import ToolRegistry
 
@@ -144,7 +147,19 @@ def agent(
     unknown = dropped - {t.name for t in toolset}
     if unknown:
         _fail(ValueError(f"--drop has unknown tool names: {', '.join(sorted(unknown))}"))
-    registry = ToolRegistry([t for t in toolset if t.name not in dropped])
+    toolset = [t for t in toolset if t.name not in dropped]
+    if sandbox == "docker":
+        problem = check_docker()
+        if problem:
+            _fail(RuntimeError(problem))
+        # Never fall back to running on this machine without being asked.
+        handler = docker_run_command(root, policy.unreadable if policy else None)
+        toolset = [replace(t, handler=handler) if t.name == "run_command" else t for t in toolset]
+    elif sandbox == "host":
+        typer.echo("WARNING: no sandbox. Commands run on this computer with your account.")
+    else:
+        _fail(ValueError("--sandbox must be docker or host"))
+    registry = ToolRegistry(toolset)
 
     def show(event: dict) -> None:
         kind = event["type"]
@@ -195,6 +210,7 @@ def agent(
             max_repeats=max_repeats,
             policy=policy,
             checkpoints=checkpoints,
+            shell_os="Linux" if sandbox == "docker" else None,
         )
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
