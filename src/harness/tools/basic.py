@@ -17,7 +17,10 @@ SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
 
 def safe_env() -> dict[str, str]:
     """The environment for commands, without API keys and other secrets."""
-    return {k: v for k, v in os.environ.items() if not SECRET_NAME.search(k)}
+    env = {k: v for k, v in os.environ.items() if not SECRET_NAME.search(k)}
+    # A quick edit can keep the same size and timestamp, so Python would run stale bytecode.
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
 
 
 def clean_path(root: Path, relative: str) -> str:

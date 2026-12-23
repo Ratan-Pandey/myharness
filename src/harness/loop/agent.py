@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import platform
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from harness.checkpoints import Checkpoints
@@ -12,6 +13,7 @@ from harness.loop.execute import Approver, execute_call
 from harness.loop.stop import REPEAT_HINT, RepeatTracker, call_failed
 from harness.policy.engine import Policy
 from harness.tools.registry import ToolRegistry
+from harness.verify import Report
 
 SYSTEM_PROMPT = """You are a careful coding agent working inside a project folder.
 Rules:
@@ -69,10 +71,11 @@ def build_system_prompt(tool_names: set[str], shell_os: str | None = None) -> st
 @dataclass
 class AgentResult:
     final_text: str
-    stopped: str  # "done", "step_limit", "token_limit" or "repeated_error"
+    stopped: str  # "done", "step_limit", "token_limit", "repeated_error" or "verification_failed"
     steps: int
     prompt_tokens: int
     completion_tokens: int
+    report: Report | None = None  # set when the harness verified the finished work
 
 
 def run_agent(
@@ -88,6 +91,8 @@ def run_agent(
     policy: Policy | None = None,
     checkpoints: Checkpoints | None = None,
     shell_os: str | None = None,
+    verify: Callable[[], Report] | None = None,
+    max_fixes: int = 3,
 ) -> AgentResult:
     messages = [
         Message(role="system", content=build_system_prompt(registry.names(), shell_os)),
@@ -103,6 +108,7 @@ def run_agent(
     write_failed = False
     repeats = RepeatTracker(max_repeats)
     stuck = False
+    fixes = 0
 
     for step in range(1, max_steps + 1):
         resp = client.chat(messages, tools=registry.schemas())
@@ -154,8 +160,21 @@ def run_agent(
                     )
                 )
                 continue
-            log.emit("stop", reason="done", steps=step)
-            return AgentResult(msg.content, "done", step, prompt_total, completion_total)
+            report = verify() if verify else None
+            stopped = "done"
+            if report:
+                log.emit("verification", step=step, status=report.status,
+                         checks={c.name: c.status for c in report.checks})
+                if report.status == "checks_failed":
+                    if fixes < max_fixes:
+                        fixes += 1
+                        messages.append(Message(role="user", content=report.feedback()))
+                        continue
+                    stopped = "verification_failed"
+            log.emit("stop", reason=stopped, steps=step)
+            return AgentResult(
+                msg.content, stopped, step, prompt_total, completion_total, report
+            )
 
         for call in msg.tool_calls:
             tool = registry.get(call.name)

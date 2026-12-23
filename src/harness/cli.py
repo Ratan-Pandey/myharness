@@ -99,6 +99,9 @@ def agent(
     no_checkpoints: bool = False,
     no_redact: bool = False,
     sandbox: str = "docker",
+    no_verify: bool = False,
+    max_fixes: int = 3,
+    check: str = "",
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -114,6 +117,7 @@ def agent(
     from harness.tools.docker_runner import check_docker, docker_run_command
     from harness.tools.files import make_v2_tools
     from harness.tools.registry import ToolRegistry
+    from harness.verify import run_checks, write_proof
 
     root = Path(workspace)
     root.mkdir(parents=True, exist_ok=True)
@@ -173,6 +177,9 @@ def agent(
         elif kind == "nudge":
             why = event.get("reason", "last command looked like a failure")
             typer.echo(f"[step {event['step']}] harness: {why}, asking the agent to fix it")
+        elif kind == "verification":
+            found = ", ".join(f"{k} {v}" for k, v in event["checks"].items()) or "nothing to run"
+            typer.echo(f"[step {event['step']}] harness checks: {event['status']} ({found})")
         elif kind == "stop":
             typer.echo(f"stopped: {event['reason']} after {event['steps']} steps")
 
@@ -195,10 +202,25 @@ def agent(
                 typer.echo(f"  {key}: {lines}")
         return typer.confirm("Allow?")
 
+    def run_check(command: str) -> str:
+        # On the host, running project code needs a yes. In the container it does not.
+        ask = sandbox == "host" and not auto_approve
+        if ask and not typer.confirm(f"\nRun this check on your computer? {command}"):
+            return "ERROR: not approved"
+        if checkpoints:
+            checkpoints.save(f"before check: {command}")
+        return registry.get("run_command").handler(command=command)
+
+    def verify():
+        return run_checks(root, run_check, check)
+
     log_path = new_log_path()
     log = EventLog(log_path, echo=show)
     typer.echo(f"workspace: {root.resolve()}  log: {log_path}")
+    if not no_verify and "run_command" not in registry.names():
+        _fail(ValueError("verification needs run_command; add --no-verify to drop it"))
     try:
+        start = checkpoints.save("start of task") if checkpoints else None
         result = run_agent(
             client,
             task,
@@ -211,7 +233,20 @@ def agent(
             policy=policy,
             checkpoints=checkpoints,
             shell_os="Linux" if sandbox == "docker" else None,
+            verify=None if no_verify else verify,
+            max_fixes=max_fixes,
         )
+        if not no_verify:
+            # A run that hit a limit still gets an honest record of the state it left.
+            report = result.report or verify()
+            changed = checkpoints.changed_since(start) if checkpoints else None
+            proof = log_path.parent.parent / "proofs" / f"{log_path.stem}.json"
+            final = write_proof(
+                proof, report, changed, task=task, model=client.name, stopped=result.stopped,
+                steps=result.steps, tokens_in=result.prompt_tokens,
+                tokens_out=result.completion_tokens, model_said=result.final_text,
+            )
+            typer.echo(f"VERDICT: {final}  proof: {proof}")
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
     typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")

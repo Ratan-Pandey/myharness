@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from harness.checkpoints import CheckpointError, Checkpoints
@@ -42,6 +42,19 @@ def _execute(
     approve: Approver | None,
     checkpoints: Checkpoints | None,
 ) -> Outcome:
+    # Models often add harmless extras (such as depth). Drop them for read tools only:
+    # for writes and commands a wrong argument name must stay an error.
+    tool = registry.get(call.name)
+    if tool is not None and tool.risk == "read":
+        props = tool.parameters.get("properties", {})
+        extra = [k for k in call.arguments if k not in props]
+        required = tool.parameters.get("required", [])
+        if extra and all(k in call.arguments for k in required):
+            kept = {k: v for k, v in call.arguments.items() if k in props}
+            outcome = _execute(replace(call, arguments=kept), registry, policy, approve,
+                               checkpoints)
+            outcome.result += f"\n(ignored unsupported argument: {', '.join(extra)})"
+            return outcome
     error = registry.validate(call.name, call.arguments)
     if error:
         return Outcome(error, None)
