@@ -2,9 +2,9 @@
 
 **Project:** MyHarness, an evidence-first coding agent harness (see `PROJECT.md`)
 **Owner:** Ratan Pandey
-**State as of:** 22 December 2026
-**Finished phases:** Planning and research, Phases 0, 1, 2 and 3 (sections B to F). Phase 4 not started.
-**GitHub:** github.com/Ratan-Pandey/myharness (private), branch `main`, CI green
+**State as of:** 23 December 2026
+**Finished phases:** Planning and research, Phases 0 to 4 (sections B to G).
+**GitHub:** github.com/Ratan-Pandey/myharness (private), branch `main` (CI for the latest commit not yet confirmed in these notes)
 **Local path:** `C:\dev\myharness` (Windows, PowerShell, virtual environment in `.venv`)
 
 ---
@@ -296,3 +296,36 @@ Findings:
 3. llama3.1:8b fails with both toolsets. With v2 it prefixed paths with `workspace/` (copied from the wording of the system prompt), sent wrong argument names, made several invalid calls at once and repeated the same failing edit until the step limit. It never opened `inventory/pricing.py` in the v2 run. 19 tool errors in the v2 run against 6 with basic tools.
 4. gpt-oss models send extra arguments that feel natural (`path`, `depth`, `line_start`) and recover after the error.
 5. `edit_file` was used correctly by all Groq models.
+
+---
+
+## G. Phase 3 carry-overs and Phase 4 (22 to 23 Dec 2026)
+
+### Carry-overs (commits `ea2f454`, `cb3c419`)
+- Invented `workspace/` path prefix is stripped; `list_files` and `search` take an optional `path`; the same failing call stops the run at the third time (`--max-repeats`); `--drop` removes tools.
+- Missing-path errors suggest real files (`--no-hints`); the agent is reminded if it finishes after only failed edits.
+- llama3.1:8b fewer-tools test: 0 of 3 hidden-test passes with all tools and with fewer (`bench/results/toolsets-llama8b.md`). All six runs first tried a `src/` path, copied from an example in the system prompt, since removed. The effect of the fix on the 8B model is not measured.
+- `myharness.zip` is in two old commits; no API keys were found in the copy checked, so history was left as is.
+
+### Phase 4
+| Milestone | Commit | What it added |
+|---|---|---|
+| 4.1 Policy | `8ed5b6e` | `rules.yaml` (deny beats ask beats allow), workspace guard, test protection, API keys removed from command environment |
+| 4.2 Approval | `0cfb2eb` | Exact diff before approval, `--ask-writes`, refusal if the file changed while waiting, CRLF kept |
+| 4.3 Undo | `af23676` | Shadow git outside the project, checkpoint before every write and command, `harness checkpoints`, `harness undo` |
+| 4.4 Secrets and tests | `d10824e` | Output redaction, process-tree kill, output limit, security tests, `docs/threat-model.md` |
+| 4.5 Sandbox | `a8b4d40` | Docker sandbox on by default (`--sandbox host` to opt out), `docker/Dockerfile` |
+
+Proof on the owner's laptop at `a8b4d40`: 147 passed, 1 skipped (symlink test, Windows does not allow creating one); ruff clean; the five real-container tests passed.
+
+Setup: Windows 26H2, WSL 3.0.5 (memory capped at 4 GB in `.wslconfig`), Docker 29.10.2. Image: `docker build -t myharness-sandbox docker`.
+
+### Lessons
+- An example path in a system prompt was copied by the 8B model as if it were real.
+- `on` is read as a boolean by YAML, so the rule key is `risks`.
+- A passing test run is not proof of a fix: three 8B runs claimed success with no file changed. This is the case for Phase 5.
+
+### Limits (details in `docs/threat-model.md`)
+- Security cases 1 to 7 and 10 to 12 have tests, several of them partial defences. Cases 8 (MCP) and 9 (skills) wait for those features.
+- Checkpoints do not save ignored files or secret files.
+- Inside the container a command can still change anything in the project folder.

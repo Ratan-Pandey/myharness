@@ -1,7 +1,7 @@
 # remaining.md: Everything still to do
 
-**State as of:** 22 December 2026
-**Done:** planning and research, Phases 0, 1, 2 and 3. **Next:** Phase 4 (see `ongoing.md`).
+**State as of:** 23 December 2026
+**Done:** planning and research, Phases 0 to 4. **Next:** Phase 5 (see `ongoing.md`).
 **Detail for every phase** (study list, design rules, schemas, benchmark, security tests) is in `PROJECT.md`; this file is the checklist.
 Effort sizes (my estimates): S about 2 to 3 sessions, M 4 to 6, L 8 to 12; a session is about 2 to 3 hours.
 
@@ -32,10 +32,10 @@ Effort sizes (my estimates): S about 2 to 3 sessions, M 4 to 6, L 8 to 12; a ses
 - [x] Config switch for every rule (needed for ablations)
 - **Done when:** a planted bug in a 10-file project is found and fixed; every rule can be switched off; tool tests pass
 
-### Phase 4: policy, sandbox and undo (L)
-- [ ] Policy engine and `rules.yaml` (allow, ask, deny); approval screen (CLI first)
-- [ ] Workspace guard; Docker runner (no network, non-root, limits); shadow-git checkpoints and undo; secret scanner
-- [ ] Security test suite (12 cases in `PROJECT.md` section 10); `docs/threat-model.md`
+### Phase 4: policy, sandbox and undo (DONE 23 Dec 2026)
+- [x] Policy engine and `rules.yaml` (allow, ask, deny); approval screen (CLI first)
+- [x] Workspace guard; Docker runner (no network, non-root, limits); shadow-git checkpoints and undo; secret scanner
+- [x] Security test suite (12 cases in `PROJECT.md` section 10); `docs/threat-model.md`
 - **Done when:** all security tests pass; undo restores any checkpoint
 
 ### Phase 5: verification and feedback (M)
@@ -114,7 +114,6 @@ Effort sizes (my estimates): S about 2 to 3 sessions, M 4 to 6, L 8 to 12; a ses
 - Hosted provider (Google AI Studio or Groq)
 - Weekly hours and deadline
 - Final project name (before going public)
-- Docker availability on the laptop (needed for Phase 4's real sandbox; Docker Desktop with WSL2 on Windows)
 
 ## If time runs short, cut in this order
 Google sign-in, Kaggle, editor extension, hybrid mode, MCP server, debate, UI polish.
@@ -132,9 +131,17 @@ V1 about 55 sessions, V2 about 40 sessions. At 10 hours a week, V1 takes about 3
 - [ ] Hosted APIs do not report prompt-reading speed; only local numbers exist.
 
 ## Added on 22 Dec 2026 (carry-over from Phase 3)
-- [ ] Handle `workspace/` path prefixes; optional `path` argument for `list_files` and `search`
-- [ ] Stop or redirect on a repeated identical failing call
+- [x] Handle `workspace/` path prefixes; optional `path` argument for `list_files` and `search`
+- [x] Stop or redirect on a repeated identical failing call
 - [ ] Individual switches for the search cap and the view window (only `--tools basic`, `--no-lint`, `--no-gate` exist)
 - [ ] Ripgrep-based search (current search is plain Python)
 - [ ] Harder benchmark tasks and repeated runs before claiming v2 tools are better
 - [ ] History compaction (Phase 6): tokens grow with every step because all history is resent
+
+## Added on 23 Dec 2026 (carry-over from Phase 4)
+- [ ] Security cases 8 (MCP, Phase 11) and 9 (skill scripts, Phase 10)
+- [ ] Registry check for package names (Phase 10)
+- [ ] Disk limit for the sandbox
+- [ ] Decide what --auto-approve may approve (it currently approves test changes too)
+- [ ] Record policy decisions and checkpoints as their own event types (needed for replay, Phase 8)
+- [ ] agent.py is above the 150-line target

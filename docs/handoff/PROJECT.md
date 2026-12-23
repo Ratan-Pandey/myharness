@@ -7,8 +7,8 @@
 | Owner | Ratan Pandey |
 | Working name | `MyHarness` (rename before the public release) |
 | Plan version | v2, 18 December 2026 (researched; replaces v1) |
-| Current phase | 4 (policy, sandbox and undo); Phases 0 to 3 complete |
-| Last session | 22 Dec 2026 |
+| Current phase | 5 (verification and feedback); Phases 0 to 4 complete |
+| Last session | 23 Dec 2026 |
 | Handoff files | `completed.md`, `ongoing.md`, `remaining.md` (read these with this file) |
 
 ---
@@ -553,6 +553,7 @@ No project guarantees an internship. What it can do is give you strong, checkabl
 | 21 Dec 2026 | 1 (complete) | `ModelProfile`, speed and tool probe, hosted adapter; Groq `gpt-oss` fixed with `tool_choice: auto` | 3B 23 tokens/s, 8B 10 tokens/s; probe True on gpt-oss-20b | Phase 2 |
 | 21 Dec 2026 | 2 (complete) | Agent loop, tools, event log, fallback parsers, completion gate, `harness report`; calculator comparison (5 runs, all 5/5) | `bench/calc`, commit `bf3d7b1`, 46 tests | Phase 3: bug-fix benchmark, then tools |
 | 22 Dec 2026 | 3 (complete) | v2 tools, syntax-checked edits, rate-limit waits, bug-fix benchmark, 8 comparison runs: Groq models 3/3 with both toolsets, llama3.1:8b 2/3 with both | Commit `66c8132`, 62 tests | Carry-over fixes, then Phase 4 |
+| 23 Dec 2026 | 4 (complete) | Carry-over fixes, policy engine, diff approval, checkpoints and undo, redaction, security tests (10 of 12 cases), threat model, Docker sandbox | Commit `a8b4d40`, 147 passed and 1 skipped on Windows | Phase 5: verification |
 
 ## 15. Decision Log
 
@@ -570,6 +571,9 @@ No project guarantees an internship. What it can do is give you strong, checkabl
 | Precise benchmark prompts and hidden checkers; the calculator task is saturated, next task is a bug fix in an existing project | Prompt precision mattered more than model size; all five models scored 5/5 |
 | Completion gate stays but is switchable (`--no-gate`) and will be measured | The word "error" gives false nudges that cost tokens |
 | Default hosted provider: Groq (`openai/gpt-oss-20b` for tests) | Fast; native tool calls work after `tool_choice: auto` |
+| Docker Desktop sandbox is the default; running on the host needs `--sandbox host` | Safe by default; also needed for a container per benchmark task |
+| Policy rules live in the harness, strictest match wins, and the agent cannot write the active rules file | Order of rules cannot weaken them |
+| Checkpoints are a shadow git repository outside the project; ignored and secret files are not saved | The project's own git stays untouched; secrets are not copied |
 
 ## 16. Backlog
 - Editor extension
