@@ -3,8 +3,8 @@
 **Project:** MyHarness, an evidence-first coding agent harness (see `PROJECT.md`)
 **Owner:** Ratan Pandey
 **State as of:** 23 December 2026
-**Finished phases:** Planning and research, Phases 0 to 4 (sections B to G).
-**GitHub:** github.com/Ratan-Pandey/myharness (private), branch `main` (CI for the latest commit not yet confirmed in these notes)
+**Finished phases:** Planning and research, Phases 0 to 5 (sections B to H).
+**GitHub:** github.com/Ratan-Pandey/myharness (private), branch `main`, CI green at `68fd689`
 **Local path:** `C:\dev\myharness` (Windows, PowerShell, virtual environment in `.venv`)
 
 ---
@@ -329,3 +329,29 @@ Setup: Windows 26H2, WSL 3.0.5 (memory capped at 4 GB in `.wslconfig`), Docker 2
 - Security cases 1 to 7 and 10 to 12 have tests, several of them partial defences. Cases 8 (MCP) and 9 (skills) wait for those features.
 - Checkpoints do not save ignored files or secret files.
 - Inside the container a command can still change anything in the project folder.
+
+---
+
+## H. Phase 5: verification and feedback (23 Dec 2026)
+
+Phase 4 was closed with a real sandbox run (gpt-oss-20b, 3/3, 9 steps) and the tag `phase-4`.
+
+| Milestone | Commit | What it added |
+|---|---|---|
+| 5.1 Verification | `c01de52` | The harness runs lint and tests itself, up to 3 retries (`--max-fixes`), proof records in `.harness/proofs`, `--check` smoke command, extra read-tool arguments ignored, no bytecode from commands |
+| 5.2 Test protection | `a7c2dd8` | Baseline test run, edited or deleted or skipped tests flagged, verdict `tests_changed`, `--allow-test-changes` |
+| 5.3 Reviewer | `6ad754b` | `--review`: second call sees only task, diff and check results; it can fail a change, never pass failed checks |
+| Fix | `68fd689` | An empty reply is no longer accepted as done without asking once |
+
+Verdicts: `checks_passed`, `checks_failed`, `review_failed`, `tests_changed`, `unverified` (no tests or no change).
+
+Proof at `68fd689`: 168 passed, 1 skipped on Windows; ruff clean; CI green. Real run with `--review` (gpt-oss-20b): 8 steps, reviewer pass, `checks_passed`, hidden checker 3/3.
+
+### What real runs showed
+- One run made no edit and ended with an empty reply. All visible tests passed, and the verdict was correctly `unverified`.
+- The reviewer has not yet rejected a change from a real model, so its value is not measured.
+
+### Limits
+- `checks_passed` does not prove the task is done: the tests may not cover it.
+- Test protection flags changes, it does not revert them. Source code that detects pytest would not be caught.
+- The reviewer reads the diff, so text in it could try to steer the review.

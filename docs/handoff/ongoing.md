@@ -1,7 +1,7 @@
 # ongoing.md: What is in progress right now
 
 **State as of:** 23 December 2026
-**Current phase:** Phase 5, verification and feedback. Not started. Phases 0 to 4 are complete.
+**Current phase:** Phase 6, context and memory. Not started. Phases 0 to 5 are complete.
 
 ---
 
@@ -12,18 +12,17 @@
 3. Start a new chat and attach the four `.md` files and the zip.
 4. Paste this prompt:
 
-> I am building the project described in the attached PROJECT.md. Read PROJECT.md section 0 first, then completed.md, ongoing.md and remaining.md, then the code in the zip. Phases 0 to 4 are complete. Start Phase 5 (verification and feedback) in small milestones. Test code before giving it to me and say what you could not test, label every manual step with the exact file and command, attach complete files (no zips), and after each milestone give a short handoff note. Docker 29.10.2 is installed. I have no weekly time limit; my limit is AI tokens. Update the four .md files at the end of the phase.
+> I am building the project described in the attached PROJECT.md. Read PROJECT.md section 0 first, then completed.md, ongoing.md and remaining.md, then the code in the zip. Phases 0 to 5 are complete. Start Phase 6 (context and memory) in small milestones. Test code before giving it to me and say what you could not test, label every manual step with the exact file and command, attach complete files (no zips), and after each milestone give a short handoff note. Docker 29.10.2 is installed. I have no weekly time limit; my limit is AI tokens. Update the four .md files at the end of the phase.
 
 ---
 
-## 2. Before Phase 5
-- [ ] Confirm CI is green for the latest commit.
-- [ ] One real agent run with the sandbox on (not yet done; the tests use a scripted model).
-- [ ] Tag the commit `phase-4`.
+## 2. Before Phase 6
+- [ ] Tag the commit `phase-5`.
 
-## 3. Phase 5 goal and done-criteria
-Build: verifier pipeline (lint, tests, build or smoke run); test protection during bug fixes (commands can still edit tests inside the container); fresh-context reviewer; proof record per task; retry limit (default 3).
-Done when: the agent fixes a planted bug; editing a test is flagged; every done has a proof record.
+## 3. Phase 6 goal and done-criteria
+Build: repo map (tree-sitter, ranked, token budget); compaction of old history; project notes; regression-test failure memory; `progress.md`.
+Done when: a task in a 30-file project succeeds without sending whole files; a 60-step run stays on task.
+Note: the step limit is 12 by default, and all history is resent at every step.
 
 ## 4. Open items
 | Item | Status |
@@ -31,7 +30,8 @@ Done when: the agent fixes a planted bug; editing a test is flagged; every done 
 | Harder benchmark tasks | Needed before claiming tool improvements |
 | Gate heuristic (word error gives false nudges) | Still to be measured with --no-gate |
 | Effect of the path fixes on llama3.1:8b | Not measured |
-| Public repository | At the V1 release |
+| Reviewer value (`--review`) | Not measured; compare with and without in Phase 7 |
+| Public repository | At the V1 release (the GitHub page is where CI runs) |
 
 ## 5. Notes for the assistant helping next
 - Owner: Windows 26H2, PowerShell, VS Code, Python 3.14.8, 16 GB RAM, CPU only (i7-13620H), Ollama with llama3.1:8b and llama3.2:3b.

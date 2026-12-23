@@ -1,7 +1,7 @@
 # remaining.md: Everything still to do
 
 **State as of:** 23 December 2026
-**Done:** planning and research, Phases 0 to 4. **Next:** Phase 5 (see `ongoing.md`).
+**Done:** planning and research, Phases 0 to 5. **Next:** Phase 6 (see `ongoing.md`).
 **Detail for every phase** (study list, design rules, schemas, benchmark, security tests) is in `PROJECT.md`; this file is the checklist.
 Effort sizes (my estimates): S about 2 to 3 sessions, M 4 to 6, L 8 to 12; a session is about 2 to 3 hours.
 
@@ -38,8 +38,8 @@ Effort sizes (my estimates): S about 2 to 3 sessions, M 4 to 6, L 8 to 12; a ses
 - [x] Security test suite (12 cases in `PROJECT.md` section 10); `docs/threat-model.md`
 - **Done when:** all security tests pass; undo restores any checkpoint
 
-### Phase 5: verification and feedback (M)
-- [ ] Verifier pipeline (lint, tests, build or smoke run); test protection; fresh-context reviewer; proof records; retry limit
+### Phase 5: verification and feedback (DONE 23 Dec 2026)
+- [x] Verifier pipeline (lint, tests, build or smoke run); test protection; fresh-context reviewer; proof records; retry limit
 - **Done when:** the agent fixes a planted bug; editing a test is flagged; every "done" has a proof record
 
 ### Phase 6: context and memory (M)
@@ -145,3 +145,9 @@ V1 about 55 sessions, V2 about 40 sessions. At 10 hours a week, V1 takes about 3
 - [ ] Decide what --auto-approve may approve (it currently approves test changes too)
 - [ ] Record policy decisions and checkpoints as their own event types (needed for replay, Phase 8)
 - [ ] agent.py is above the 150-line target
+
+## Added on 23 Dec 2026 (carry-over from Phase 5)
+- [ ] Measure the reviewer: runs with and without `--review` (Phase 7)
+- [ ] Reviewer output prints `pass. PASS` when the model sends no reason
+- [ ] gpt-oss-20b sometimes writes malformed tool calls; count them in the report
+- [ ] Proof records are saved in the folder the command is run from; decide where they belong

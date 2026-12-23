@@ -7,7 +7,7 @@
 | Owner | Ratan Pandey |
 | Working name | `MyHarness` (rename before the public release) |
 | Plan version | v2, 18 December 2026 (researched; replaces v1) |
-| Current phase | 5 (verification and feedback); Phases 0 to 4 complete |
+| Current phase | 6 (context and memory); Phases 0 to 5 complete |
 | Last session | 23 Dec 2026 |
 | Handoff files | `completed.md`, `ongoing.md`, `remaining.md` (read these with this file) |
 
@@ -554,6 +554,7 @@ No project guarantees an internship. What it can do is give you strong, checkabl
 | 21 Dec 2026 | 2 (complete) | Agent loop, tools, event log, fallback parsers, completion gate, `harness report`; calculator comparison (5 runs, all 5/5) | `bench/calc`, commit `bf3d7b1`, 46 tests | Phase 3: bug-fix benchmark, then tools |
 | 22 Dec 2026 | 3 (complete) | v2 tools, syntax-checked edits, rate-limit waits, bug-fix benchmark, 8 comparison runs: Groq models 3/3 with both toolsets, llama3.1:8b 2/3 with both | Commit `66c8132`, 62 tests | Carry-over fixes, then Phase 4 |
 | 23 Dec 2026 | 4 (complete) | Carry-over fixes, policy engine, diff approval, checkpoints and undo, redaction, security tests (10 of 12 cases), threat model, Docker sandbox | Commit `a8b4d40`, 147 passed and 1 skipped on Windows | Phase 5: verification |
+| 23 Dec 2026 | 5 (complete) | Harness-run verification, proof records, test protection, fresh-context reviewer, empty-reply nudge | Commit `68fd689`, 168 passed and 1 skipped on Windows, CI green, real run 3/3 | Phase 6: context and memory |
 
 ## 15. Decision Log
 
@@ -574,6 +575,9 @@ No project guarantees an internship. What it can do is give you strong, checkabl
 | Docker Desktop sandbox is the default; running on the host needs `--sandbox host` | Safe by default; also needed for a container per benchmark task |
 | Policy rules live in the harness, strictest match wins, and the agent cannot write the active rules file | Order of rules cannot weaken them |
 | Checkpoints are a shadow git repository outside the project; ignored and secret files are not saved | The project's own git stays untouched; secrets are not copied |
+| The verdict comes from checks the harness runs, never from the model's claim; no change or no tests means unverified | A real run passed all visible tests with the bug still present |
+| Weakened tests override passing checks; changes are flagged, not reverted | The user keeps control, and undo exists |
+| The reviewer is off by default and can only lower a verdict | It costs tokens and its value is not measured |
 
 ## 16. Backlog
 - Editor extension
