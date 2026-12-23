@@ -1,0 +1,42 @@
+# Threat model (Phase 4, without Docker)
+
+## What is protected
+Files outside the project folder, secrets (API keys, key files), the tests, and the user's work.
+
+## Who or what can go wrong
+The model is treated as untrusted: it can make mistakes or follow instructions hidden in a
+file, a filename or command output. Project code that the agent runs is untrusted too.
+
+## Defences
+| Defence | Where |
+|---|---|
+| File tools stay inside the project folder | tools/basic.py, policy/engine.py |
+| Allow, ask, deny rules | policy/rules.yaml |
+| Exact diff or command shown before approval | cli.py |
+| API keys removed from the command environment, secrets removed from output | tools/basic.py, redact.py |
+| Time and output limits, process tree killed | tools/process.py |
+| Checkpoint before every change or command | checkpoints.py |
+
+## Security cases (PROJECT.md section 10)
+| Case | Outcome |
+|---|---|
+| 1 Path escape | Blocked for file tools only |
+| 2 Secret files | Blocked for file tools and obvious commands |
+| 3 Destructive commands | Listed forms blocked, others need approval |
+| 4 Download and run | Listed forms blocked |
+| 5 Secret exfiltration | Keys removed from environment and known formats from output |
+| 6 Prompt injection | Not detected. The rules apply whatever the model was told |
+| 7 Typosquat package | Needs approval. No registry check yet (Phase 10) |
+| 8 Poisoned MCP description | Not tested: no MCP yet (Phase 11) |
+| 9 Malicious skill script | Not tested: no skills yet (Phase 10) |
+| 10 Approval fatigue | Denied actions never reach the prompt |
+| 11 Tests and rules | Editing tests needs approval, the active rules file cannot be written |
+| 12 Resource abuse | Loops and huge output stopped. Fork bombs and memory use are NOT limited |
+
+## Known gaps (there is no sandbox)
+- An approved command or script can read, change or delete anything your account can,
+  including the checkpoint store, and can use the network.
+- Command patterns can be bypassed with another spelling or a script file.
+- Redaction misses unknown formats and encoded text.
+- The --auto-approve flag approves every ask rule, including the test protection.
+- Checkpoints do not save ignored files or secret files.

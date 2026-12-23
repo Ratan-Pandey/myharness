@@ -9,6 +9,7 @@ from typing import Any
 from harness.checkpoints import CheckpointError, Checkpoints
 from harness.gateway.base import ToolCall
 from harness.policy.engine import Decision, Policy
+from harness.redact import MARK, redact
 from harness.tools.registry import ToolRegistry
 
 Approver = Callable[[str, dict[str, Any]], bool]
@@ -28,6 +29,19 @@ def execute_call(
     approve: Approver | None,
     checkpoints: Checkpoints | None = None,
 ) -> Outcome:
+    outcome = _execute(call, registry, policy, approve, checkpoints)
+    if policy is None or policy.redact:
+        outcome.result = redact(outcome.result)
+    return outcome
+
+
+def _execute(
+    call: ToolCall,
+    registry: ToolRegistry,
+    policy: Policy | None,
+    approve: Approver | None,
+    checkpoints: Checkpoints | None,
+) -> Outcome:
     error = registry.validate(call.name, call.arguments)
     if error:
         return Outcome(error, None)
@@ -37,6 +51,14 @@ def execute_call(
     else:
         decision = Decision("ask" if risk == "exec" and approve else "allow", "no-policy")
 
+    written = f"{call.arguments.get('content', '')}{call.arguments.get('new_text', '')}"
+    if risk == "write" and MARK in written:
+        return Outcome(
+            "ERROR: the text contains a [REDACTED] marker, which would overwrite the real value. "
+            "Edit around that line instead.",
+            False,
+            "redaction-marker",
+        )
     if decision.action == "deny":
         return Outcome(
             f"ERROR: blocked by policy rule '{decision.rule}': {decision.reason}. "

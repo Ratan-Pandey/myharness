@@ -32,6 +32,8 @@ def _normalise(relative: str) -> str:
 class Policy:
     def __init__(self, workspace: Path, rules_file: Path = DEFAULT_RULES) -> None:
         self.root = workspace.resolve()
+        self.rules_file = rules_file.resolve()
+        self.redact = True  # remove secrets from tool output
         data = yaml.safe_load(rules_file.read_text(encoding="utf-8"))
         self.defaults: dict[str, str] = data["defaults"]
         self.rules: list[dict[str, Any]] = data["rules"]
@@ -69,6 +71,8 @@ class Policy:
                 return Decision("deny", "workspace-guard", "the path is outside the project folder")
             relative = _normalise(target.relative_to(self.root).as_posix())
             exists = target.exists()
+            if risk == "write" and target == self.rules_file:
+                return Decision("deny", "rules-file", "the agent may not change its own rules")
             if ":" in relative:
                 return Decision("deny", "workspace-guard", "':' is not allowed in a file name")
 

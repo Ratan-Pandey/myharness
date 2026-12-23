@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from pathlib import Path, PurePosixPath
 
+from harness.tools.process import run_limited
 from harness.tools.registry import Tool
 
 MAX_READ_CHARS = 20_000
@@ -37,13 +37,6 @@ def resolve_in_workspace(workspace: Path, relative: str) -> Path:
     return path
 
 
-def _trim(text: str) -> str:
-    if len(text) <= MAX_OUTPUT_CHARS:
-        return text
-    half = MAX_OUTPUT_CHARS // 2
-    return text[:half] + "\n...[output trimmed]...\n" + text[-half:]
-
-
 def make_basic_tools(workspace: Path) -> list[Tool]:
     def read_file(path: str) -> str:
         p = resolve_in_workspace(workspace, path)
@@ -61,23 +54,12 @@ def make_basic_tools(workspace: Path) -> list[Tool]:
         return f"wrote {len(content)} characters to {path}"
 
     def run_command(command: str) -> str:
-        try:
-            done = subprocess.run(
-                command,
-                shell=True,
-                env=safe_env(),
-                cwd=workspace.resolve(),
-                capture_output=True,
-                text=True,
-                timeout=COMMAND_TIMEOUT_S,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return f"ERROR: command timed out after {COMMAND_TIMEOUT_S} seconds"
-        output = _trim((done.stdout or "") + (done.stderr or ""))
-        return f"exit code {done.returncode}\n{output}"
+        code, output, problem = run_limited(
+            command, workspace.resolve(), safe_env(), COMMAND_TIMEOUT_S, MAX_OUTPUT_CHARS
+        )
+        if problem:
+            return f"ERROR: {problem}\n{output}"
+        return f"exit code {code}\n{output}"
 
     return [
         Tool(

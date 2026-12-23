@@ -59,6 +59,21 @@ rules:
     reason: publishing is done by the user
     commands: ['\bgit\s+push\b']
 
+  - name: git-destructive
+    action: deny
+    risks: [exec]
+    reason: throws away work that may not be recoverable
+    commands:
+      - '\bgit\b.*\breset\b.*--hard\b'
+      - '\bgit\b.*\bclean\b.*\s-\w*f'
+
+  - name: package-install
+    action: ask
+    risks: [exec]
+    reason: installs packages, check every name for typos
+    commands:
+      - '\b(pip|pip3|uv|npm|pnpm|yarn)\b.*\b(install|add)\b'
+
   - name: secret-access
     action: deny
     risks: [exec]

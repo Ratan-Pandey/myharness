@@ -97,6 +97,7 @@ def agent(
     rules: str = "",
     ask_writes: bool = False,
     no_checkpoints: bool = False,
+    no_redact: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
@@ -124,6 +125,8 @@ def agent(
         if policy is None:
             _fail(ValueError("--ask-writes needs the policy; remove --no-policy"))
         policy.defaults["write"] = "ask"
+    if no_redact and policy:
+        policy.redact = False
     checkpoints = None
     if not no_checkpoints:
         try:
