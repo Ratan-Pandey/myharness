@@ -104,6 +104,7 @@ def agent(
     check: str = "",
     allow_test_changes: bool = False,
     review: bool = False,
+    map_tokens: int = 1000,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -115,6 +116,7 @@ def agent(
     from harness.loop.agent import run_agent
     from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.protect import snapshot, test_counts, violations
+    from harness.repomap import build_repo_map
     from harness.review import review as review_change
     from harness.tools.basic import make_basic_tools
     from harness.tools.diff import Change, visible
@@ -242,6 +244,14 @@ def agent(
             baseline = run_checks(root, run_check, check)
             typer.echo(f"tests before the task: {test_counts(baseline) or 'none ran'}")
         start = checkpoints.save("start of task") if checkpoints else None
+        context = ""
+        if map_tokens > 0:  # 0 switches the map off
+            found = build_repo_map(root, task, map_tokens, policy.unreadable if policy else None)
+            context = found.text
+            log.emit("repo_map", files=found.files_total, shown=found.files_shown,
+                     tokens=found.tokens, text=found.text)
+            typer.echo(f"repo map: {found.files_shown} of {found.files_total} files, "
+                       f"about {found.tokens} tokens")
         result = run_agent(
             client,
             task,
@@ -256,6 +266,7 @@ def agent(
             shell_os="Linux" if sandbox == "docker" else None,
             verify=None if no_verify else verify,
             max_fixes=max_fixes,
+            context=context,
         )
         if not no_verify:
             # A run that hit a limit still gets an honest record of the state it left.
@@ -281,6 +292,23 @@ def agent(
     if result.final_text:
         typer.echo(f"\nFINAL: {result.final_text}")
 
+
+
+@app.command("map")
+def show_map(workspace: str = "C:/dev/sandbox", task: str = "", tokens: int = 1000) -> None:
+    """Print the repo map the agent would get. Uses no model and no API tokens."""
+    from pathlib import Path
+
+    from harness.policy.engine import Policy
+    from harness.repomap import build_repo_map
+
+    root = Path(workspace)
+    if not root.is_dir():
+        _fail(ValueError(f"folder {workspace} does not exist"))
+    found = build_repo_map(root, task, tokens, Policy(root).unreadable)
+    # Plain output: rich would read [brackets] in code as colour tags.
+    typer.echo(found.text or "(no files)")
+    typer.echo(f"-- {found.files_shown} of {found.files_total} files, about {found.tokens} tokens")
 
 
 @app.command()

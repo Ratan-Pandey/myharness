@@ -98,10 +98,11 @@ def run_agent(
     shell_os: str | None = None,
     verify: Callable[[], Report] | None = None,
     max_fixes: int = 3,
+    context: str = "",  # what the harness knows about the project, such as the repo map
 ) -> AgentResult:
     messages = [
         Message(role="system", content=build_system_prompt(registry.names(), shell_os)),
-        Message(role="user", content=task),
+        Message(role="user", content=f"{task}\n\n{context}" if context else task),
     ]
     log.emit("task", task=task, model=client.name, tools=sorted(registry.names()))
     prompt_total = 0
