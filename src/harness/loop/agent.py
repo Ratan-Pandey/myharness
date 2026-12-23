@@ -51,6 +51,11 @@ EDIT_FAILED_NUDGE = (
     "applied. Read the error, look at the real file and apply the change, or say what blocks you."
 )
 
+EMPTY_REPLY_NUDGE = (
+    "Your reply was empty, so the task is not finished. Continue with the next tool call. "
+    "If you are done, say what you changed. If you cannot do it, say why."
+)
+
 
 def build_system_prompt(tool_names: set[str], shell_os: str | None = None) -> str:
     """Add advice only about tools that are actually offered."""
@@ -109,6 +114,7 @@ def run_agent(
     repeats = RepeatTracker(max_repeats)
     stuck = False
     fixes = 0
+    asked_to_continue = False
 
     for step in range(1, max_steps + 1):
         resp = client.chat(messages, tools=registry.schemas())
@@ -132,6 +138,11 @@ def run_agent(
         messages.append(msg)
 
         if not msg.tool_calls:
+            if completion_gate and not msg.content.strip() and not asked_to_continue:
+                asked_to_continue = True
+                log.emit("nudge", step=step, count=1, reason="empty_reply")
+                messages.append(Message(role="user", content=EMPTY_REPLY_NUDGE))
+                continue
             unapplied = write_failed or "```" in msg.content
             if completion_gate and not files_changed and not asked_to_apply and unapplied:
                 asked_to_apply = True
