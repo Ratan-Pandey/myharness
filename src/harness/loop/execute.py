@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from harness.checkpoints import CheckpointError, Checkpoints
 from harness.gateway.base import ToolCall
 from harness.policy.engine import Decision, Policy
 from harness.tools.registry import ToolRegistry
@@ -21,7 +22,11 @@ class Outcome:
 
 
 def execute_call(
-    call: ToolCall, registry: ToolRegistry, policy: Policy | None, approve: Approver | None
+    call: ToolCall,
+    registry: ToolRegistry,
+    policy: Policy | None,
+    approve: Approver | None,
+    checkpoints: Checkpoints | None = None,
 ) -> Outcome:
     error = registry.validate(call.name, call.arguments)
     if error:
@@ -57,4 +62,11 @@ def execute_call(
                 None,
                 decision.rule,
             )
+    if checkpoints is not None and risk in ("write", "exec"):
+        what = call.arguments.get("path") or call.arguments.get("command") or ""
+        try:
+            checkpoints.save(f"before {call.name}: {what}".replace("\n", " "))
+        except CheckpointError as e:
+            # Without a way back, do not change anything.
+            return Outcome(f"ERROR: could not save a checkpoint, nothing was done. {e}", None)
     return Outcome(registry.run(call.name, call.arguments), True, decision.rule)

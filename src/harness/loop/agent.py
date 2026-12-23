@@ -4,6 +4,7 @@ import platform
 import re
 from dataclasses import dataclass
 
+from harness.checkpoints import Checkpoints
 from harness.events.log import EventLog
 from harness.gateway.base import Message, ModelClient
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
@@ -85,6 +86,7 @@ def run_agent(
     completion_gate: bool = True,
     max_repeats: int = 3,
     policy: Policy | None = None,
+    checkpoints: Checkpoints | None = None,
 ) -> AgentResult:
     messages = [
         Message(role="system", content=build_system_prompt(registry.names())),
@@ -156,7 +158,7 @@ def run_agent(
 
         for call in msg.tool_calls:
             tool = registry.get(call.name)
-            outcome = execute_call(call, registry, policy, approve)
+            outcome = execute_call(call, registry, policy, approve, checkpoints)
             result, approved = outcome.result, outcome.approved
             if approved:
                 if call.name == "run_command":

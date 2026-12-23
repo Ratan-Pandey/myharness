@@ -96,10 +96,12 @@ def agent(
     no_policy: bool = False,
     rules: str = "",
     ask_writes: bool = False,
+    no_checkpoints: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from pathlib import Path
 
+    from harness.checkpoints import CheckpointError, Checkpoints
     from harness.events.log import EventLog, new_log_path
     from harness.gateway.factory import make_client
     from harness.loop.agent import run_agent
@@ -122,6 +124,12 @@ def agent(
         if policy is None:
             _fail(ValueError("--ask-writes needs the policy; remove --no-policy"))
         policy.defaults["write"] = "ask"
+    checkpoints = None
+    if not no_checkpoints:
+        try:
+            checkpoints = Checkpoints(root)
+        except CheckpointError as e:
+            _fail(e)
     if tools not in ("basic", "v2"):
         _fail(ValueError("--tools must be 'basic' or 'v2'"))
     if tools == "basic":
@@ -183,6 +191,7 @@ def agent(
             completion_gate=not no_gate,
             max_repeats=max_repeats,
             policy=policy,
+            checkpoints=checkpoints,
         )
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
@@ -190,6 +199,45 @@ def agent(
     if result.final_text:
         typer.echo(f"\nFINAL: {result.final_text}")
 
+
+
+@app.command()
+def checkpoints(workspace: str = "C:/dev/sandbox") -> None:
+    """List the saved checkpoints of a project folder, newest first."""
+    from pathlib import Path
+
+    from harness.checkpoints import CheckpointError, Checkpoints
+
+    try:
+        lines = Checkpoints(Path(workspace)).list()
+    except CheckpointError as e:
+        _fail(e)
+    typer.echo("\n".join(lines) or "no checkpoints yet")
+
+
+@app.command()
+def undo(checkpoint: str, workspace: str = "C:/dev/sandbox", yes: bool = False) -> None:
+    """Put the files back as they were at a checkpoint."""
+    from pathlib import Path
+
+    from harness.checkpoints import CheckpointError, Checkpoints
+    from harness.tools.diff import visible
+
+    try:
+        store = Checkpoints(Path(workspace))
+        changes = store.changes(checkpoint)
+        if not changes:
+            typer.echo("The files already match that checkpoint.")
+            return
+        typer.echo("Restoring will (A = bring back, D = delete, M = revert):")
+        for line in changes.split("\n"):
+            typer.echo(f"  {visible(line)}")
+        if not yes and not typer.confirm("Restore?"):
+            return
+        safety = store.restore(checkpoint)
+    except CheckpointError as e:
+        _fail(e)
+    typer.echo(f"restored. To reverse this: harness undo {safety} --workspace {workspace}")
 
 
 @app.command()
