@@ -103,6 +103,7 @@ def agent(
     max_fixes: int = 3,
     check: str = "",
     allow_test_changes: bool = False,
+    review: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -114,6 +115,7 @@ def agent(
     from harness.loop.agent import run_agent
     from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.protect import snapshot, test_counts, violations
+    from harness.review import review as review_change
     from harness.tools.basic import make_basic_tools
     from harness.tools.diff import Change, visible
     from harness.tools.docker_runner import check_docker, docker_run_command
@@ -213,8 +215,19 @@ def agent(
             checkpoints.save(f"before check: {command}")
         return registry.get("run_command").handler(command=command)
 
+    if review and (no_verify or no_checkpoints):
+        _fail(ValueError("--review needs verification and checkpoints"))
+    start = None
+
     def verify():
-        return run_checks(root, run_check, check)
+        report = run_checks(root, run_check, check)
+        # Failed checks already say enough, and an empty diff has nothing to judge.
+        if review and not report.failed:
+            diff = checkpoints.diff_since(start)
+            if diff.strip():
+                report = review_change(client, task, diff, report)
+                typer.echo(f"reviewer: {report.review['verdict']}. {report.review['reason']}")
+        return report
 
     log_path = new_log_path()
     log = EventLog(log_path, echo=show)
@@ -226,7 +239,7 @@ def agent(
         before, baseline = {}, None
         if not no_verify:
             before = snapshot(root)
-            baseline = verify()
+            baseline = run_checks(root, run_check, check)
             typer.echo(f"tests before the task: {test_counts(baseline) or 'none ran'}")
         start = checkpoints.save("start of task") if checkpoints else None
         result = run_agent(

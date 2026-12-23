@@ -94,6 +94,12 @@ class Checkpoints:
         return self._git("diff", "--cached", "--name-status", "--no-renames",
                          checkpoint).splitlines()
 
+    def diff_since(self, checkpoint: str) -> str:
+        """The text of every change since the checkpoint."""
+        self._check_id(checkpoint)
+        self._git("add", "--all")
+        return self._git("diff", "--cached", "--no-renames", "--no-ext-diff", checkpoint)
+
     def restore(self, checkpoint: str) -> str:
         """Restore the files. Returns the id of a checkpoint that reverses the restore."""
         self._check_id(checkpoint)

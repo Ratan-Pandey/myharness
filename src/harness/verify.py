@@ -28,10 +28,21 @@ class Check:
 
 @dataclass
 class Report:
-    status: str  # "checks_passed", "checks_failed" or "unverified"
+    status: str  # "checks_passed", "checks_failed", "review_failed" or "unverified"
     checks: list[Check]
+    review: dict | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.status in ("checks_failed", "review_failed")
 
     def feedback(self) -> str:
+        if self.status == "review_failed" and self.review:
+            return (
+                "A reviewer who saw only the task and your diff rejected the change:\n"
+                f"{self.review['reason']}\n"
+                "Fix it if the reviewer is right. If not, say why and change nothing."
+            )
         parts = [f"$ {c.command}\n{c.output[-1500:]}" for c in self.checks if c.status == "failed"]
         return (
             "The harness ran its own checks and they failed. Fix the code, not the tests.\n\n"
@@ -101,6 +112,7 @@ def write_proof(
     record = {
         "verdict": result, **facts, "files_changed": changed, "test_flags": flags,
         "checks": [asdict(c) for c in report.checks],
+        "review": report.review,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")

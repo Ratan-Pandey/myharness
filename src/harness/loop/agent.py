@@ -165,7 +165,7 @@ def run_agent(
             if report:
                 log.emit("verification", step=step, status=report.status,
                          checks={c.name: c.status for c in report.checks})
-                if report.status == "checks_failed":
+                if report.failed:
                     if fixes < max_fixes:
                         fixes += 1
                         messages.append(Message(role="user", content=report.feedback()))
