@@ -64,6 +64,16 @@ def test_real_system_is_read_only_and_pytest_exists(work):
 
 
 @real
+def test_real_plain_pytest_can_import_the_project(work):
+    (work / "app.py").write_text("X = 1\n", encoding="utf-8")
+    (work / "tests").mkdir()
+    (work / "tests" / "test_app.py").write_text(
+        "from app import X\n\n\ndef test_x():\n    assert X == 1\n", encoding="utf-8"
+    )
+    assert run(work, "pytest -q -p no:cacheprovider").startswith("exit code 0")
+
+
+@real
 def test_real_timeout_stops_the_container(work, monkeypatch):
     monkeypatch.setattr(basic, "COMMAND_TIMEOUT_S", 5)
     assert "timed out" in run(work, "sleep 60")

@@ -49,6 +49,8 @@ def docker_command(
         "--memory", "1g", "--memory-swap", "1g", "--cpus", "2", "--pids-limit", "256",
         "--read-only", "--tmpfs", "/tmp",
         "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1",
+        # So plain "pytest" imports the project just as "python -m pytest" does.
+        "--env", "PYTHONPATH=/workspace",
         "--workdir", "/workspace",
         *_mount(root, "/workspace"),
     ]
