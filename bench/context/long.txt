@@ -1,0 +1,1 @@
+Every price rule module in shop/rules must return its result rounded with round_money from shop/money.py. Update every rule module, one file at a time, with edit_file. Change nothing except the rounding. The task is finished only when every module in shop/rules is updated and python -m pytest passes.

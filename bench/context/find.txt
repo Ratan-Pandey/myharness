@@ -1,0 +1,1 @@
+Bug report: an order with a subtotal of exactly 500.00 is charged shipping, but orders of 500.00 or more should ship free. Find and fix the bug. Do not change the tests. Run the tests with python -m pytest to check your fix.
