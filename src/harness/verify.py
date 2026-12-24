@@ -31,12 +31,15 @@ class Report:
     status: str  # "checks_passed", "checks_failed", "review_failed" or "unverified"
     checks: list[Check]
     review: dict | None = None
+    message: str = ""  # replaces the standard feedback, if set
 
     @property
     def failed(self) -> bool:
         return self.status in ("checks_failed", "review_failed")
 
     def feedback(self) -> str:
+        if self.message:
+            return self.message
         if self.status == "review_failed" and self.review:
             return (
                 "A reviewer who saw only the task and your diff rejected the change:\n"

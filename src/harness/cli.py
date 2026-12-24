@@ -78,6 +78,14 @@ def ask(
     )
 
 
+def visible_lines(path) -> str:
+    """File text that is safe to print: control characters cannot hide anything."""
+    from harness.tools.diff import visible
+
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return "\n".join(visible(line) for line in text.splitlines())
+
+
 @app.command()
 def agent(
     task: str,
@@ -108,6 +116,7 @@ def agent(
     context_tokens: int = 5000,
     max_total_tokens: int = 60_000,
     no_memory: bool = False,
+    bug: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -120,6 +129,7 @@ def agent(
     from harness.notes import load_memory, record_run
     from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.protect import snapshot, test_counts, violations
+    from harness.regression import FOLDER, check_reproduction, fix_task, reproduce_task
     from harness.repomap import build_repo_map
     from harness.review import review as review_change
     from harness.tools.basic import make_basic_tools
@@ -226,6 +236,8 @@ def agent(
 
     if review and (no_verify or no_checkpoints):
         _fail(ValueError("--review needs verification and checkpoints"))
+    if bug and (no_verify or no_checkpoints):
+        _fail(ValueError("--bug needs verification and checkpoints"))
     start = None
 
     def verify():
@@ -264,9 +276,53 @@ def agent(
             typer.echo(f"repo map: {found.files_shown} of {found.files_total} files, "
                        f"about {found.tokens} tokens")
         context = "\n\n".join(part for part in (memory, context) if part)
+        work, spent = task, (0, 0, 0)  # spent: steps and tokens of the reproduction run
+        if bug:
+            found_test = ""
+
+            def reproduced():
+                nonlocal found_test
+                report, found_test = check_reproduction(
+                    checkpoints.changed_since(start), run_check
+                )
+                return report
+
+            typer.echo("bug mode 1/2: writing a test that fails")
+            if policy:
+                policy.write_only = FOLDER
+            # No completion gate here: a failing command is what we want to see.
+            first = run_agent(
+                client, reproduce_task(task), registry, log, max_steps=max_steps,
+                approve=approve, completion_gate=False, max_repeats=max_repeats,
+                policy=policy, checkpoints=checkpoints,
+                shell_os="Linux" if sandbox == "docker" else None, verify=reproduced,
+                max_fixes=max_fixes, context=context, context_tokens=context_tokens,
+                max_total_tokens=max_total_tokens,
+            )
+            if policy:
+                policy.write_only = ""
+            if (first.report or reproduced()).status != "checks_passed":
+                found_test = ""
+            if found_test and not auto_approve:
+                typer.echo(f"\n--- {found_test} ---")
+                typer.echo(visible_lines(root / found_test))
+                if not typer.confirm("This test fails now. Does it describe your bug?"):
+                    found_test = ""
+            if not found_test:
+                if not no_memory:
+                    record_run(root, task, "not reproduced", first.stopped,
+                               checkpoints.changed_since(start))
+                typer.echo(f"Bug not reproduced, so no fix was attempted. "
+                           f"To go back: harness undo {start} --workspace {workspace}")
+                typer.echo(f"tokens: {first.prompt_tokens} in, {first.completion_tokens} out")
+                return
+            typer.echo("bug mode 2/2: fixing the code; the new test is now protected")
+            before = snapshot(root)
+            work = fix_task(task, found_test)
+            spent = (first.steps, first.prompt_tokens, first.completion_tokens)
         result = run_agent(
             client,
-            task,
+            work,
             registry,
             log,
             max_steps=max_steps,
@@ -282,6 +338,9 @@ def agent(
             context_tokens=context_tokens,
             max_total_tokens=max_total_tokens,
         )
+        result.steps += spent[0]
+        result.prompt_tokens += spent[1]
+        result.completion_tokens += spent[2]
         final = "not verified"
         if not no_verify:
             # A run that hit a limit still gets an honest record of the state it left.

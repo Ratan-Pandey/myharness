@@ -34,6 +34,7 @@ class Policy:
         self.root = workspace.resolve()
         self.rules_file = rules_file.resolve()
         self.redact = True  # remove secrets from tool output
+        self.write_only = ""  # if set, the only folder that may be written to, ending in "/"
         data = yaml.safe_load(rules_file.read_text(encoding="utf-8"))
         self.defaults: dict[str, str] = data["defaults"]
         self.rules: list[dict[str, Any]] = data["rules"]
@@ -75,6 +76,10 @@ class Policy:
                 return Decision("deny", "rules-file", "the agent may not change its own rules")
             if ":" in relative:
                 return Decision("deny", "workspace-guard", "':' is not allowed in a file name")
+
+        if risk == "write" and self.write_only and not relative.startswith(self.write_only):
+            return Decision("deny", "reproduce-first",
+                            f"in the reproduction step only {self.write_only} may be written")
 
         command = str(arguments.get("command", ""))
         matched: list[Decision] = []
