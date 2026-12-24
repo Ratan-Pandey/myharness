@@ -4,12 +4,12 @@ import json
 import platform
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from harness.checkpoints import Checkpoints
 from harness.compaction import CHARS_PER_TOKEN, Compactor, estimate_tokens
 from harness.events.log import EventLog
-from harness.gateway.base import Message, ModelClient
+from harness.gateway.base import Message, ModelClient, ToolCall
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
 from harness.loop.execute import Approver, execute_call
 from harness.loop.stop import REPEAT_HINT, RepeatTracker, call_failed
@@ -57,6 +57,17 @@ EMPTY_REPLY_NUDGE = (
     "Your reply was empty, so the task is not finished. Continue with the next tool call. "
     "If you are done, say what you changed. If you cannot do it, say why."
 )
+
+
+def strip_tool_prefix(calls: list[ToolCall], names: set[str]) -> list[ToolCall]:
+    """Some models invent a prefix (gpt-oss writes repo_browser.view_file). Use the real tool."""
+    fixed = []
+    for call in calls:
+        short = call.name.rsplit(".", 1)[-1]
+        if call.name not in names and short in names:
+            call = replace(call, name=short)
+        fixed.append(call)
+    return fixed
 
 
 def build_system_prompt(tool_names: set[str], shell_os: str | None = None) -> str:
@@ -140,6 +151,7 @@ def run_agent(
             if found:
                 msg = Message(role="assistant", content=msg.content, tool_calls=found)
                 log.emit("fallback_tool_call", step=step, count=len(found))
+        msg.tool_calls = strip_tool_prefix(msg.tool_calls, registry.names())
         log.emit(
             "model_response",
             step=step,

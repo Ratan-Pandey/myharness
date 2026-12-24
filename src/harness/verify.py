@@ -112,6 +112,9 @@ def write_proof(
     **facts: object,
 ) -> str:
     result = verdict(report, changed, flags)
+    # A run that hit a limit did not finish, even if the existing tests still pass.
+    if result == "checks_passed" and facts.get("stopped", "done") != "done":
+        result = "incomplete"
     record = {
         "verdict": result, **facts, "files_changed": changed, "test_flags": flags,
         "checks": [asdict(c) for c in report.checks],
