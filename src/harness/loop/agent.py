@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import platform
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from harness.checkpoints import Checkpoints
+from harness.compaction import CHARS_PER_TOKEN, Compactor, estimate_tokens
 from harness.events.log import EventLog
 from harness.gateway.base import Message, ModelClient
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
@@ -99,6 +101,7 @@ def run_agent(
     verify: Callable[[], Report] | None = None,
     max_fixes: int = 3,
     context: str = "",  # what the harness knows about the project, such as the repo map
+    context_tokens: int = 0,  # compact the history above this size; 0 switches it off
 ) -> AgentResult:
     messages = [
         Message(role="system", content=build_system_prompt(registry.names(), shell_os)),
@@ -117,7 +120,17 @@ def run_agent(
     fixes = 0
     asked_to_continue = False
 
+    compactor = Compactor(context_tokens)
+    tool_tokens = len(json.dumps(registry.schemas())) // CHARS_PER_TOKEN
+
     for step in range(1, max_steps + 1):
+        fitted = compactor.fit(messages, tool_tokens)
+        if fitted is not messages:
+            before = estimate_tokens(messages) + tool_tokens
+            after = estimate_tokens(fitted) + tool_tokens
+            if after < before:
+                log.emit("compaction", step=step, before=before, after=after)
+            messages = fitted
         resp = client.chat(messages, tools=registry.schemas())
         prompt_total += resp.usage.prompt_tokens
         completion_total += resp.usage.completion_tokens

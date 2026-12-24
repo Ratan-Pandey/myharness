@@ -105,6 +105,8 @@ def agent(
     allow_test_changes: bool = False,
     review: bool = False,
     map_tokens: int = 1000,
+    context_tokens: int = 5000,
+    max_total_tokens: int = 60_000,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -186,6 +188,9 @@ def agent(
         elif kind == "verification":
             found = ", ".join(f"{k} {v}" for k, v in event["checks"].items()) or "nothing to run"
             typer.echo(f"[step {event['step']}] harness checks: {event['status']} ({found})")
+        elif kind == "compaction":
+            typer.echo(f"[step {event['step']}] harness: compacted history, "
+                       f"about {event['before']} -> {event['after']} tokens")
         elif kind == "stop":
             typer.echo(f"stopped: {event['reason']} after {event['steps']} steps")
 
@@ -267,6 +272,8 @@ def agent(
             verify=None if no_verify else verify,
             max_fixes=max_fixes,
             context=context,
+            context_tokens=context_tokens,
+            max_total_tokens=max_total_tokens,
         )
         if not no_verify:
             # A run that hit a limit still gets an honest record of the state it left.

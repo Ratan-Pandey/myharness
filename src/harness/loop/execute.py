@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from harness.checkpoints import CheckpointError, Checkpoints
+from harness.compaction import MARK as COMPACTED
 from harness.gateway.base import ToolCall
 from harness.policy.engine import Decision, Policy
 from harness.redact import MARK, redact
@@ -71,6 +72,13 @@ def _execute(
             "Edit around that line instead.",
             False,
             "redaction-marker",
+        )
+    if risk == "write" and COMPACTED in written:
+        return Outcome(
+            "ERROR: the text contains a placeholder for removed history, not real code. "
+            "View the file again and send the real lines.",
+            False,
+            "compaction-marker",
         )
     if decision.action == "deny":
         return Outcome(
