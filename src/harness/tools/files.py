@@ -10,7 +10,9 @@ from harness.tools.basic import clean_path, make_basic_tools, resolve_in_workspa
 from harness.tools.diff import Change, newline_of
 from harness.tools.registry import Tool
 
-SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
+SKIP_DIRS = {
+    ".git", ".harness", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"
+}
 MAX_FILES = 200
 MAX_MATCHES = 50
 VIEW_LINES = 100

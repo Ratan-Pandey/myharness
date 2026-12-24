@@ -107,6 +107,7 @@ def agent(
     map_tokens: int = 1000,
     context_tokens: int = 5000,
     max_total_tokens: int = 60_000,
+    no_memory: bool = False,
 ) -> None:
     """Run the agent on a task inside a throwaway workspace folder."""
     from dataclasses import replace
@@ -116,6 +117,7 @@ def agent(
     from harness.events.log import EventLog, new_log_path
     from harness.gateway.factory import make_client
     from harness.loop.agent import run_agent
+    from harness.notes import load_memory, record_run
     from harness.policy.engine import DEFAULT_RULES, Policy
     from harness.protect import snapshot, test_counts, violations
     from harness.repomap import build_repo_map
@@ -250,6 +252,10 @@ def agent(
             typer.echo(f"tests before the task: {test_counts(baseline) or 'none ran'}")
         start = checkpoints.save("start of task") if checkpoints else None
         context = ""
+        memory = "" if no_memory else load_memory(root)
+        if memory:
+            log.emit("memory", text=memory)
+            typer.echo(f"memory: notes and earlier runs, about {len(memory) // 4} tokens")
         if map_tokens > 0:  # 0 switches the map off
             found = build_repo_map(root, task, map_tokens, policy.unreadable if policy else None)
             context = found.text
@@ -257,6 +263,7 @@ def agent(
                      tokens=found.tokens, text=found.text)
             typer.echo(f"repo map: {found.files_shown} of {found.files_total} files, "
                        f"about {found.tokens} tokens")
+        context = "\n\n".join(part for part in (memory, context) if part)
         result = run_agent(
             client,
             task,
@@ -275,6 +282,7 @@ def agent(
             context_tokens=context_tokens,
             max_total_tokens=max_total_tokens,
         )
+        final = "not verified"
         if not no_verify:
             # A run that hit a limit still gets an honest record of the state it left.
             report = result.report or verify()
@@ -293,6 +301,9 @@ def agent(
             typer.echo(f"VERDICT: {final}  proof: {proof}")
             if flags and start:
                 typer.echo(f"To go back: harness undo {start} --workspace {workspace}")
+        if not no_memory:
+            changed = checkpoints.changed_since(start) if checkpoints else None
+            record_run(root, task, final, result.stopped, changed)
     except (RuntimeError, httpx.HTTPError) as e:
         _fail(e)
     typer.echo(f"tokens: {result.prompt_tokens} in, {result.completion_tokens} out")

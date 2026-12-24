@@ -52,12 +52,14 @@ def docker_command(
         "--workdir", "/workspace",
         *_mount(root, "/workspace"),
     ]
-    # Cover secret files and the Git folder, so code in the container cannot see them.
+    # Cover secret files, the Git folder and the harness's memory, so code in the container
+    # cannot read the first two or plant instructions for later runs in the third.
+    (root / ".harness").mkdir(exist_ok=True)
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root).as_posix()
         if ".git" in relative.split("/")[:-1]:
             continue
-        if path.name == ".git" and path.is_dir():
+        if path.name in (".git", ".harness") and path.is_dir():
             args += ["--tmpfs", f"/workspace/{relative}"]
         elif path.is_file() and not path.is_symlink() and (
             path.name == ".git" or (hidden and hidden(relative))
