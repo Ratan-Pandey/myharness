@@ -15,7 +15,9 @@ from harness.gateway.toolcall_fallback import extract_text_tool_calls
 
 RETRY_STATUS = {429, 500, 502, 503}
 MAX_WAIT_S = 65.0
-MAX_BAD_TOOL_CALLS = 2
+MAX_BAD_REPLIES = 3
+# HTTP 400 codes that mean "the model's output was garbled". Asking again usually works.
+BAD_REPLY_CODES = ("tool_use_failed", "output_parse_failed")
 
 
 def _retry_delay(r: httpx.Response, attempt: int) -> float:
@@ -35,8 +37,8 @@ def _retry_delay(r: httpx.Response, attempt: int) -> float:
     return min(2**attempt, 20)
 
 
-def _is_tool_use_failed(r: httpx.Response) -> bool:
-    return r.status_code == 400 and "tool_use_failed" in r.text
+def _is_bad_reply(r: httpx.Response) -> bool:
+    return r.status_code == 400 and any(code in r.text for code in BAD_REPLY_CODES)
 
 
 def _notify(message: str) -> None:
@@ -133,7 +135,7 @@ class OpenAICompatClient:
         if max_tokens:
             payload["max_tokens"] = max_tokens
         headers = {"Authorization": f"Bearer {key}"}
-        bad_tool_calls = 0
+        bad_replies = 0
         for attempt in range(self._max_retries + 1):
             start = time.perf_counter()  # latency covers this attempt only, not waiting
             r = self._http.post(self._url, json=payload, headers=headers)
@@ -147,9 +149,9 @@ class OpenAICompatClient:
             recovered = _recover_failed_tool_call(r, tool_names, start)
             if recovered:
                 return recovered
-            if _is_tool_use_failed(r) and can_retry and bad_tool_calls < MAX_BAD_TOOL_CALLS:
-                bad_tool_calls += 1
-                _notify("the model wrote a malformed tool call, asking again")
+            if _is_bad_reply(r) and can_retry and bad_replies < MAX_BAD_REPLIES:
+                bad_replies += 1
+                _notify("the model wrote a reply the server could not read, asking again")
                 continue
             check_response(r)
             break

@@ -1,5 +1,8 @@
+import httpx
+
 from harness.events.log import EventLog
 from harness.gateway.base import FakeClient, Message, ModelResponse, ToolCall, Usage
+from harness.gateway.openai_compat import OpenAICompatClient
 from harness.loop.agent import run_agent
 from harness.tools.files import make_v2_tools
 from harness.tools.registry import ToolRegistry
@@ -9,6 +12,17 @@ from harness.verify import Check, Report, write_proof
 def reply(calls=()):
     message = Message("assistant", "" if calls else "Done.", list(calls))
     return ModelResponse(message, Usage(1, 1), 0.1)
+
+
+def test_a_garbled_reply_is_asked_again(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    garbled = {"error": {"code": "output_parse_failed", "failed_generation": ""}}
+    good = {"choices": [{"message": {"content": "hello"}}]}
+    replies = [httpx.Response(400, json=garbled), httpx.Response(200, json=good)]
+    http = httpx.Client(transport=httpx.MockTransport(lambda request: replies.pop(0)))
+    client = OpenAICompatClient("m", "https://example.test/v1", "TEST_KEY", http=http)
+    assert client.chat([Message("user", "hi")]).message.content == "hello"
+    assert replies == []
 
 
 def test_an_invented_tool_prefix_is_removed(tmp_path):
