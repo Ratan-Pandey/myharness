@@ -25,6 +25,18 @@ def test_a_garbled_reply_is_asked_again(monkeypatch):
     assert replies == []
 
 
+def test_garbled_replies_do_not_use_up_the_rate_limit_waits(monkeypatch):
+    monkeypatch.setenv("TEST_KEY", "secret")
+    garbled = httpx.Response(400, json={"error": {"code": "output_parse_failed"}})
+    busy = httpx.Response(429, json={"error": {"message": "try again in 1s"}})
+    good = httpx.Response(200, json={"choices": [{"message": {"content": "hello"}}]})
+    replies = [garbled, garbled, garbled, *[busy] * 6, good]
+    http = httpx.Client(transport=httpx.MockTransport(lambda request: replies.pop(0)))
+    client = OpenAICompatClient("m", "https://example.test/v1", "TEST_KEY", http=http,
+                                sleep=lambda seconds: None)
+    assert client.chat([Message("user", "hi")]).message.content == "hello"
+
+
 def test_an_invented_tool_prefix_is_removed(tmp_path):
     (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
     client = FakeClient([reply([ToolCall("1", "repo_browser.view_file", {"path": "a.py"})]),

@@ -135,21 +135,22 @@ class OpenAICompatClient:
         if max_tokens:
             payload["max_tokens"] = max_tokens
         headers = {"Authorization": f"Bearer {key}"}
-        bad_replies = 0
-        for attempt in range(self._max_retries + 1):
+        # Counted apart, so garbled replies do not use up the waits for the rate limit.
+        waits = bad_replies = 0
+        while True:
             start = time.perf_counter()  # latency covers this attempt only, not waiting
             r = self._http.post(self._url, json=payload, headers=headers)
-            can_retry = attempt < self._max_retries
-            if r.status_code in RETRY_STATUS and can_retry:
-                delay = _retry_delay(r, attempt)
+            if r.status_code in RETRY_STATUS and waits < self._max_retries:
+                delay = _retry_delay(r, waits)
                 if delay <= MAX_WAIT_S:
                     _notify(f"server busy or rate limited (HTTP {r.status_code}), waiting {delay:.0f}s")
                     self._sleep(delay)
+                    waits += 1
                     continue
             recovered = _recover_failed_tool_call(r, tool_names, start)
             if recovered:
                 return recovered
-            if _is_bad_reply(r) and can_retry and bad_replies < MAX_BAD_REPLIES:
+            if _is_bad_reply(r) and bad_replies < MAX_BAD_REPLIES:
                 bad_replies += 1
                 _notify("the model wrote a reply the server could not read, asking again")
                 continue
