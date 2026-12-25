@@ -12,7 +12,14 @@ from harness.events.log import EventLog
 from harness.gateway.base import Message, ModelClient, ToolCall
 from harness.gateway.toolcall_fallback import extract_text_tool_calls
 from harness.loop.execute import Approver, execute_call
-from harness.loop.stop import REPEAT_HINT, RepeatTracker, call_failed
+from harness.loop.stop import (
+    REPEAT_HINT,
+    STALL_STOP,
+    STALL_WARN_EVERY,
+    RepeatTracker,
+    StallTracker,
+    call_failed,
+)
 from harness.policy.engine import Policy
 from harness.tools.registry import ToolRegistry
 from harness.verify import Report
@@ -59,6 +66,16 @@ EMPTY_REPLY_NUDGE = (
 )
 
 
+def stall_nudge(changed: list[str]) -> str:
+    done = ", ".join(changed) or "none"
+    return (
+        "You keep repeating calls you already made, and no file has changed since. "
+        f"Files changed so far in this run: {done}. Do not list or search again. "
+        "Pick one file that still needs the change, view it, and edit it in your next step. "
+        "If nothing is left to change, reply with a short summary and call no tool."
+    )
+
+
 def strip_tool_prefix(calls: list[ToolCall], names: set[str]) -> list[ToolCall]:
     """Some models invent a prefix (gpt-oss writes repo_browser.view_file). Use the real tool."""
     fixed = []
@@ -89,7 +106,8 @@ def build_system_prompt(tool_names: set[str], shell_os: str | None = None) -> st
 @dataclass
 class AgentResult:
     final_text: str
-    stopped: str  # "done", "step_limit", "token_limit", "repeated_error" or "verification_failed"
+    stopped: str  # "done", "step_limit", "token_limit", "repeated_error",
+    # "no_progress" or "verification_failed"
     steps: int
     prompt_tokens: int
     completion_tokens: int
@@ -127,6 +145,9 @@ def run_agent(
     asked_to_apply = False
     write_failed = False
     repeats = RepeatTracker(max_repeats)
+    stall = StallTracker()
+    warned = 0  # stall warnings sent since the last file change
+    changed: dict[str, None] = {}  # files written in this run, in order
     stuck = False
     fixes = 0
     asked_to_continue = False
@@ -223,6 +244,11 @@ def run_agent(
                 if tool is not None and tool.risk == "write" and not result.startswith("ERROR"):
                     files_changed = True
                     repeats.reset()
+                    stall.reset()
+                    warned = 0
+                    changed[str(call.arguments.get("path", ""))] = None
+                elif tool is not None:
+                    stall.record(call.name, call.arguments)
             failed = approved is False or call_failed(result)
             if failed and tool is not None and tool.risk == "write":
                 write_failed = True
@@ -244,6 +270,14 @@ def run_agent(
         if stuck:
             log.emit("stop", reason="repeated_error", steps=step)
             return AgentResult("", "repeated_error", step, prompt_total, completion_total)
+
+        if stall.repeats >= STALL_STOP:
+            log.emit("stop", reason="no_progress", steps=step)
+            return AgentResult("", "no_progress", step, prompt_total, completion_total)
+        if stall.repeats >= (warned + 1) * STALL_WARN_EVERY:
+            warned += 1
+            log.emit("nudge", step=step, count=warned, reason="no_progress")
+            messages.append(Message(role="user", content=stall_nudge(list(changed))))
 
         if prompt_total + completion_total >= max_total_tokens:
             log.emit("stop", reason="token_limit", steps=step)

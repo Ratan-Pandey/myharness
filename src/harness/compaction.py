@@ -12,6 +12,7 @@ The event log still holds everything.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 
 from harness.gateway.base import Message, ToolCall
@@ -23,6 +24,7 @@ TARGET = 0.7  # cut well below the budget, so the start of the history changes r
 LONG_TEXT = 400
 MIN_HISTORY = 2000  # tokens of history always left, whatever the budget says
 MAX_HISTORY_LINES = 30
+DETAIL_CHARS = 600  # how much of a listing or search result a summary line keeps
 SUMMARY_TITLE = (
     f"{MARK}] Your own earlier steps, shortened to save space. They already happened, "
     "so do not repeat them."
@@ -89,6 +91,26 @@ def _new_line(arguments: dict) -> str:
     return ""
 
 
+def _names(items: list[str]) -> str:
+    text = ", ".join(items)
+    if len(text) <= DETAIL_CHARS:
+        return text
+    kept = text[:DETAIL_CHARS].rsplit(", ", 1)[0]
+    return f"{kept}, and {len(items) - kept.count(', ') - 1} more"
+
+
+def _found(name: str, result: str) -> str:
+    """What a listing or a search showed. Without it the model runs them again and again."""
+    lines = result.strip().splitlines()
+    if name == "list_files":
+        return _names(lines)
+    matches = [m for line in lines if (m := re.match(r"(.+?):\d+: ", line))]
+    if not matches:
+        return lines[0][:80] if lines else "ok"
+    files = list(dict.fromkeys(m.group(1) for m in matches))
+    return f"{len(matches)} matches in {_names(files)}"
+
+
 class Compactor:
     def __init__(
         self, budget_tokens: int, keep_steps: int = KEEP_STEPS, min_history: int = MIN_HISTORY
@@ -96,7 +118,7 @@ class Compactor:
         self.budget = budget_tokens
         self.keep = keep_steps
         self.min_history = min_history
-        self._lines: list[str] = []  # one line per removed tool call
+        self._lines: dict[str, str] = {}  # one line per removed call; a repeat replaces it
         self._changed: dict[str, None] = {}  # files written, in order, without duplicates
 
     def _remember(self, group: list[Message]) -> None:
@@ -107,15 +129,22 @@ class Compactor:
                 continue
             args = call.arguments
             what = str(args.get("path") or args.get("pattern") or args.get("command") or "")
+            if call.name == "search":
+                what = f"{args.get('pattern', '')!r} in {args.get('path') or '.'}"
             first = (message.content.strip().splitlines() or [""])[0]
             failed = first.startswith("ERROR")
             outcome = first[:80] if failed or first.startswith("exit code") else "ok"
-            self._lines.append(f"- {call.name} {what[:80]}: {outcome}")
+            if call.name in ("list_files", "search") and not failed:
+                outcome = _found(call.name, message.content)
+            line = f"- {call.name} {what[:80]}: {outcome}"
             if first.startswith(("edited ", "wrote ")):
                 self._changed[str(args.get("path", ""))] = None
                 added = _new_line(args)
                 if added:
-                    self._lines[-1] += f", it now has: {added}"
+                    line += f", it now has: {added}"
+            key = f"{call.name} {json.dumps(args, sort_keys=True, default=str)}"
+            self._lines.pop(key, None)  # so that the newest is listed last
+            self._lines[key] = line
 
     def _summary(self) -> list[Message]:
         if not self._lines:
@@ -124,7 +153,7 @@ class Compactor:
         older = len(self._lines) - MAX_HISTORY_LINES
         if older > 0:
             parts.append(f"({older} even earlier tool calls not listed)")
-        parts += self._lines[-MAX_HISTORY_LINES:]
+        parts += list(self._lines.values())[-MAX_HISTORY_LINES:]
         if self._changed:
             parts.append("Files you have changed so far: " + ", ".join(self._changed))
         parts.append(
